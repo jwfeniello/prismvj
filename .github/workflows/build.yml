@@ -50,6 +50,16 @@ jobs:
 
       - run: npm ci
 
+      # The native engine (engine/, docs/cpp-port-plan.md). Not shipped yet;
+      # built here so its C++ tests run and npm test can drive the real binary.
+      - name: Build and test the native engine
+        run: |
+          cmake -S engine -B engine/build -G "Visual Studio 17 2022" -A x64
+          cmake --build engine/build --config Release
+          ctest --test-dir engine/build -C Release --output-on-failure
+          "PRISM_ENGINE_PATH=$((Resolve-Path engine/build/Release/prism-engine.exe).Path)" >> $env:GITHUB_ENV
+        timeout-minutes: 15
+
       # The WebGL and UI tests use the runner's installed Chrome with SwiftShader.
       # The step timeouts turn a stuck headless Chrome into a failure instead of a
       # job that waits out the full hour.

@@ -122,9 +122,7 @@ async function setup() {
         if (entry?.player?.presented && entry.player.presented.index === entry.wantIndex) break;
         await new Promise(resolve => setTimeout(resolve, 5));
       }
-      const gl = engine.gl, width = engine.canvas.width, height = engine.canvas.height, stride = width * 4, pixels = new Uint8Array(stride * height);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, transparent ? engine.lastFinished.framebuffer : null);
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const width = engine.canvas.width, height = engine.canvas.height, stride = width * 4, pixels = engine.readPixels(0, 0, width, height, { transparent });
       const rows = new Uint8Array(pixels.length);
       for (let y = 0; y < height; y++) rows.set(pixels.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
       let text = '';
@@ -204,7 +202,7 @@ test('Hap, Hap Alpha and Hap Q play forward on the GPU with FFmpeg-matching pixe
       }
     }
     assert.deepEqual(await page.evaluate(() => errors), []);
-    assert.equal(await page.evaluate(() => engine.gl.getError()), 0);
+    assert.equal(await page.evaluate(() => engine.gpuError()), 0);
   } finally { await page.close(); }
 });
 
@@ -333,7 +331,7 @@ test('removing a GPU clip releases its textures, frames and decoder requests', {
       engine.remove('hap_alpha');
       engine.render(project, [], clock += 1 / 60);
       return { gone: !engine.media.has('hap_alpha'), frames: player.frames.size, pending: player.pending.size, disposed: player.disposed,
-        deleted: textures.every(texture => !engine.gl.isTexture(texture)), error: engine.gl.getError() };
+        deleted: textures.every(texture => !engine.gl.isTexture(texture)), error: engine.gpuError() };
     });
     assert.deepEqual(result, { gone: true, frames: 0, pending: 0, disposed: true, deleted: true, error: 0 });
   } finally { await page.close(); }

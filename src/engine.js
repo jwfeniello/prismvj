@@ -1996,6 +1996,37 @@ export class LiveEngine {
     return this.readBuffer;
   }
 
+  // Backend-neutral pixel read for tests and tools: GL convention, origin at
+  // the bottom left, rows bottom-up, premultiplied RGBA8. `transparent` reads
+  // the finished composition (with alpha) instead of the visible output. The
+  // native engine implements the same call (docs/cpp-port-plan.md, section 5).
+  readPixels(x, y, width, height, { transparent = false } = {}) {
+    if (this.disposed || this.lost) return null;
+    const gl = this.gl, pixels = new Uint8Array(Math.max(0, width*height*4));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, transparent ? this.lastFinished?.framebuffer || null : null);
+    gl.readPixels(x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return pixels;
+  }
+
+  // 0 when the GPU reported no error since the last call.
+  gpuError() { return this.disposed ? 0 : this.gl.getError(); }
+
+  // Test hooks: lose and restore the GPU device, resolving once the engine
+  // has seen the event.
+  simulateDeviceLoss() {
+    this._loseContext ||= this.gl.getExtension('WEBGL_lose_context');
+    const lost = new Promise(resolve => this.canvas.addEventListener('webglcontextlost', resolve, { once: true }));
+    this._loseContext.loseContext();
+    return lost;
+  }
+
+  restoreDevice() {
+    const restored = new Promise(resolve => this.canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+    this._loseContext.restoreContext();
+    return restored;
+  }
+
   async capturePNG({ transparent = false } = {}) {
     if (this.disposed || this.lost || !this.lastFinished) throw new Error('Wait for a rendered frame before taking a snapshot.');
     const width = this.canvas.width, height = this.canvas.height;

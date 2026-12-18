@@ -1,7 +1,7 @@
 // Clip thumbnails for videos and generated sources. Generators render on a
 // small private engine; videos decode one frame on a temporary element. Work
 // runs one clip at a time between frames so playback never stalls.
-import { LiveEngine } from './engine.js';
+import { createEngine } from './engine-client.js';
 import { createLayer, Transport } from './model.js';
 
 const WIDTH = 160, HEIGHT = 90;
@@ -35,7 +35,7 @@ export class Thumbnailer {
     if (!this.engine) {
       const canvas = document.createElement('canvas');
       canvas.width = WIDTH; canvas.height = HEIGHT;
-      this.engine = new LiveEngine(canvas, { onError: () => {} });
+      this.engine = createEngine(canvas, { onError: () => {} });
     }
     const layer = { ...createLayer('Thumbnail'), clips: { thumb: [clip] }, activeClipId: clip.id };
     const project = { id: 'thumb', width: WIDTH, height: HEIGHT, bpm: 120, speed: 1, masterOpacity: 1, masterVolume: 0, av: 1, crossfader: 0.5,

@@ -8,3 +8,4 @@ docs/manual*.txt
 native/link/build/
 electron/native/stale-*.node
 native/video/build/
+engine/build/

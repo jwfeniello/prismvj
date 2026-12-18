@@ -27,7 +27,7 @@ import { normalizeDmxConfig, sampleFixtures, fixtureSampleRect } from './dmx.js'
 registerProjectExtension('advancedOutput', (value, owner) => normalizeOutputConfig(value, { compositionWidth: owner.width, compositionHeight: owner.height }));
 registerProjectExtension('dmx', value => normalizeDmxConfig(value));
 registerProjectExtension('trackTriggers', value => normalizeTrackTriggers(value));
-import { LiveEngine } from './engine.js';
+import { createEngine } from './engine-client.js';
 import { applyOSC } from './controls.js';
 import * as composition from './composition.js';
 import { FilesBrowser } from './files-browser.js';
@@ -115,7 +115,7 @@ function initialize() {
   installResizableLayout($('#app'));
   inspectorHosts.push(...$$('[data-inspector-panel]'));
   const snapshotButton=document.createElement('button');snapshotButton.id='snapshot-output';snapshotButton.textContent='Snapshot';snapshotButton.title='Save the current output as PNG';$('#record').before(snapshotButton);
-  engine = new LiveEngine($('#output-canvas'), {onError: message => toast(message, true)});
+  engine = createEngine($('#output-canvas'), {onError: message => toast(message, true)});
   prewarmCatalog();
   loadISFCollections();
   // A thumbnail is cached presentation, not an edit: patch the slot image in place.
@@ -1861,7 +1861,7 @@ function stopPreview(){
 function startPreview(clip){
   stopPreview();
   const canvas=document.createElement('canvas');canvas.id='preview-canvas';$('#preview-wrap').append(canvas);$('#preview-wrap').classList.add('has-preview');
-  const previewEngine=new LiveEngine(canvas,{onError:message=>toast(message,true)});
+  const previewEngine=createEngine(canvas,{onError:message=>toast(message,true)});
   const layer={...createLayer('Preview'),clips:{preview:[clip]},activeClipId:clip.id};
   const previewProject={...project,masterOpacity:1,masterVolume:0,av:1,mask:null,renderOrder:['effects','mask','transform'],pan:0,scale:1,x:0,y:0,rotation:0,rotationX:0,rotationY:0,anchorX:0,anchorY:0,anchorZ:0,blackout:false,bypass:false,paused:false,speed:1,quantize:0,decks:[{id:'preview',name:'Preview'}],selectedDeckId:'preview',layers:[layer],effects:[]};
   preview={canvas,engine:previewEngine,clip,project:previewProject,transport:new Transport(previewProject),ready:previewEngine.prepare(clip)};

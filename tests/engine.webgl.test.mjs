@@ -64,9 +64,7 @@ async function setup() {
     window.clip = (id, color, extras = {}) => ({ id, name: id, kind: 'source', source: 'solid', color, duration: 8, opacity: 1, volume: 1, speed: 1, direction: 1, x: 0, y: 0, scale: 1, rotation: 0, effects: [], ...extras });
     window.frame = (layer, clip, weight = 1, time = 0) => ({ layer, clip, time, position: time/clip.duration, weight });
     window.pixel = (x = 80, y = 45) => {
-      const value = new Uint8Array(4);
-      engine.gl.readPixels(x, y, 1, 1, engine.gl.RGBA, engine.gl.UNSIGNED_BYTE, value);
-      return [...value];
+      return [...engine.readPixels(x, y, 1, 1)];
     };
     window.gif = () => {
       // Original three-frame fixture: red, transparent/blue, then a green
@@ -125,7 +123,7 @@ test('GPU layers compose bottom to top with opacity, blend modes and blackout', 
       engine.render(project, [frame(bottom, red), frame(top, blue)], 5);
       const blackout = pixel();
       engine.render(project, [], 6);
-      return { normal, add, multiply, screen, blackout, empty: pixel(), errors, glError: engine.gl.getError() };
+      return { normal, add, multiply, screen, blackout, empty: pixel(), errors, glError: engine.gpuError() };
     });
     assert.deepEqual(result.normal, [128, 0, 128, 255]);
     assert.deepEqual(result.add, [255, 0, 255, 255]);
@@ -168,7 +166,7 @@ test('GPU transition weights, effect order, transforms, crossfader and solo are 
       const top = layer('top', { solo: true });
       project.layers.push(top);
       engine.render(project, [frame(bottom, red)], 5);
-      return { transition, effects, transformed, fader, solo: pixel(120, 45), errors, glError: engine.gl.getError() };
+      return { transition, effects, transformed, fader, solo: pixel(120, 45), errors, glError: engine.gpuError() };
     });
     assert.deepEqual(result.transition, [64, 0, 191, 255]);
     for (const channel of result.effects.slice(0, 3)) assert.ok(Math.abs(channel-100) <= 1);
@@ -260,16 +258,13 @@ test('context restoration rebuilds the compositor and resumes output', { skip: !
     const result = await page.evaluate(async () => {
       const l = layer('layer'), red = clip('red', '#ff0000'); project.layers = [l];
       engine.render(project, [frame(l, red)], 1);
-      const extension = engine.gl.getExtension('WEBGL_lose_context');
-      const lost = new Promise(resolve => engine.canvas.addEventListener('webglcontextlost', resolve, { once: true }));
-      extension.loseContext(); await lost;
+      await engine.simulateDeviceLoss();
       engine.render(project, [frame(l, red)], 2);
       const during = engine.getStats().contextLost;
       await new Promise(resolve => setTimeout(resolve, 120));
-      const restored = new Promise(resolve => engine.canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
-      extension.restoreContext(); await restored;
+      await engine.restoreDevice();
       engine.render(project, [frame(l, red)], 3);
-      return { during, after: engine.getStats().contextLost, color: pixel(), errors, glError: engine.gl.getError() };
+      return { during, after: engine.getStats().contextLost, color: pixel(), errors, glError: engine.gpuError() };
     });
     assert.equal(result.during, true);
     assert.equal(result.after, false);
@@ -307,7 +302,7 @@ test('real decoded video advances without repeated seeks and remains visible whe
       const position = media.currentTime;
       engine.render(project, [], performance.now()/1000);
       const stopped = media.paused && engine.media.get(video.id).gain === 0;
-      return { naturalSeeks, decodedFrames, playing, playingPixels, pausedPixels, paused, position, stopped, errors, glError: engine.gl.getError() };
+      return { naturalSeeks, decodedFrames, playing, playingPixels, pausedPixels, paused, position, stopped, errors, glError: engine.gpuError() };
     });
     assert.ok(result.naturalSeeks <= 1, `unexpected seeks: ${result.naturalSeeks}`);
     assert.ok(result.decodedFrames >= 3, `decoded frames: ${result.decodedFrames}`);
@@ -383,7 +378,7 @@ test('clip, layer and composition effects run before their transforms', { skip: 
       const rotation = [pixel(80, 57), pixel(92, 45)];
       project.scale = 0;
       engine.render(project, [frame(l, red)], 4);
-      return { stages, hierarchy, rotation, zero: pixel(), errors, glError: engine.gl.getError() };
+      return { stages, hierarchy, rotation, zero: pixel(), errors, glError: engine.gpuError() };
     });
     for (const stage of result.stages) assert.deepEqual(stage, [[0, 0, 0, 255], [255, 0, 0, 255]]);
     assert.deepEqual(result.hierarchy, [[255, 0, 0, 255], [0, 0, 0, 255]]);
@@ -603,14 +598,11 @@ test('image masks use red or transparency, invert, bypass and follow three-scope
       project.mask = { id: 'restore-mask', url: redMask };
       await engine.prepareMask(project);
       engine.render(project, [frame(l, red)], 7);
-      const extension = engine.gl.getExtension('WEBGL_lose_context');
-      const lost = new Promise(resolve => engine.canvas.addEventListener('webglcontextlost', resolve, { once: true }));
-      extension.loseContext(); await lost;
+      await engine.simulateDeviceLoss();
       await new Promise(resolve => setTimeout(resolve, 120));
-      const restored = new Promise(resolve => engine.canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
-      extension.restoreContext(); await restored;
+      await engine.restoreDevice();
       engine.render(project, [frame(l, red)], 8);
-      const recovered = [pixel(40), pixel(120)], glError = engine.gl.getError();
+      const recovered = [pixel(40), pixel(120)], glError = engine.gpuError();
       engine.removeMask(project.mask.id);
       const remaining = engine.getStats().mediaCount;
       engine.dispose();
@@ -736,7 +728,7 @@ test('XYZ surface rotation projects perspective and local pixel anchors at every
         owner.rotationY = 0; owner.scale = 1;
         stages.push({ yaw, pitch, anchorShift, anchoredRotation, depth, edge });
       }
-      return { stages, errors, glError: engine.gl.getError() };
+      return { stages, errors, glError: engine.gpuError() };
     });
     const red = [255, 0, 0, 255], black = [0, 0, 0, 255];
     for (const stage of result.stages) {
@@ -785,7 +777,7 @@ test('native metadata, width/height fit and explicit dimensions obey scope and e
       const collapsedClip = pixel(120);
       image.width = 80; l.widthEnabled = true; l.width = 0;
       engine.render(project, [frame(l, image)], 9);
-      return { metadata, widthFit, heightFit, disabled, enabled, fill, before, after, collapsedClip, collapsedLayer: pixel(120), errors, glError: engine.gl.getError() };
+      return { metadata, widthFit, heightFit, disabled, enabled, fill, before, after, collapsedClip, collapsedLayer: pixel(120), errors, glError: engine.gpuError() };
     });
     const red = [255, 0, 0, 255], black = [0, 0, 0, 255];
     assert.deepEqual(result.metadata, { width: 40, height: 20, nativeWidth: 40, nativeHeight: 20, hasAlpha: false });
@@ -948,7 +940,7 @@ test('layer size overrides keep different-sized transition clips aligned without
       l.effects = [{ type: 'brightness', amount: 1 }];
       engine.render(project, [{ ...frame(l, red, 0.5), transitionMode: 'alpha', transitionProgress: 0.5, transitionIncoming: false },
         { ...frame(l, blue, 0.5), transitionMode: 'alpha', transitionProgress: 0.5, transitionIncoming: true }], 5);
-      return { snapshots, single, pair, nonlinear: pixel(), errors, glError: engine.gl.getError() };
+      return { snapshots, single, pair, nonlinear: pixel(), errors, glError: engine.gpuError() };
     });
     const black = [0, 0, 0, 255];
     for (const [index, color] of [[0, [0, 255, 255, 255]], [1, [127, 255, 127, 255]], [2, [255, 255, 0, 255]]]) {

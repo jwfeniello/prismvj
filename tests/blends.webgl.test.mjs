@@ -39,9 +39,7 @@ async function setup() {
     window.clip = (id, color, extra = {}) => ({ id, name: id, kind: 'source', source: 'solid', color, duration: 8, opacity: 1, volume: 0, useAudio: false, speed: 1, direction: 1, scale: 1, effects: [], ...extra });
     window.frame = (layer, clip, extra = {}) => ({ layer, clip, position: 0, time: 0, weight: 1, ...extra });
     window.read = () => {
-      const bytes = new Uint8Array(96 * 64 * 4);
-      engine.gl.readPixels(0, 0, 96, 64, engine.gl.RGBA, engine.gl.UNSIGNED_BYTE, bytes);
-      return bytes;
+      return engine.readPixels(0, 0, 96, 64);
     };
     window.pixel = (bytes, x = 48, y = 32) => [...bytes.slice((y * 96 + x) * 4, (y * 96 + x) * 4 + 4)];
     window.signature = bytes => {
@@ -112,7 +110,7 @@ test('all catalog modes render distinct images and every clip transition has exa
         if (!identical(renderTransition(mode, 1), next)) endpoints.push(`${mode}: new`);
         transitionSignatures[mode] = [0.23, 0.5, 0.77].map(progress => signature(renderTransition(mode, progress))).join(':');
       }
-      return { signatures, transitionSignatures, endpoints, errors, glError: engine.gl.getError() };
+      return { signatures, transitionSignatures, endpoints, errors, glError: engine.gpuError() };
     });
     assert.deepEqual(result.endpoints, []);
     const unique = new Map();

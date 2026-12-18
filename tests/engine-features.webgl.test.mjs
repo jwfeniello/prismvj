@@ -40,7 +40,7 @@ async function page() {
     window.layer = (id, extra = {}) => ({ id, opacity: 1, volume: 0, blend: 'normal', group: 'none', effects: [], ...extra });
     window.clip = (id, color, extra = {}) => ({ id, name: id, kind: 'source', source: 'solid', color, params: {}, duration: 8, opacity: 1, volume: 0, useAudio: false, speed: 1, direction: 1, scale: 1, effects: [], ...extra });
     window.frame = (layer, clip, time = 0) => ({ layer, clip, time, position: time / clip.duration, weight: 1 });
-    window.pixel = (x = 48, y = 27) => { const value = new Uint8Array(4); engine.gl.readPixels(x, y, 1, 1, engine.gl.RGBA, engine.gl.UNSIGNED_BYTE, value); return [...value]; };
+    window.pixel = (x = 48, y = 27) => { return [...engine.readPixels(x, y, 1, 1)]; };
     window.near = (a, b, tolerance = 3) => a.every((value, i) => Math.abs(value - b[i]) <= tolerance);
   });
   return tab;
@@ -100,7 +100,7 @@ test('catalog and canvas sources render, and legacy solid keeps its clip colour'
     engine.render(p, [frame(l, gradient)], 1); const left = pixel(4, 27), right = pixel(92, 27);
     const text = clip('t', '#ff0000', { source: 'text-animator', params: { text: '██████', size: 0.9 } });
     engine.render(p, [frame(l, text)], 1);
-    let red = 0; const data = new Uint8Array(96 * 54 * 4); engine.gl.readPixels(0, 0, 96, 54, engine.gl.RGBA, engine.gl.UNSIGNED_BYTE, data);
+    let red = 0; const data = engine.readPixels(0, 0, 96, 54);
     for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] < 80) red++;
     return { legacySolid, left, right, red, canvasSources: engine.canvasSources.size, errors };
   });
@@ -184,7 +184,7 @@ test('generators keep animating across the clip loop point instead of jumping ba
     const p = project(), l = layer('l'); p.layers = [l];
     const grid = clip('g', '#46d9c4', { source: 'grid', duration: 5 });
     const at = (voiceId, time, rate, direction = 1) => ({ ...frame(l, grid, time), voiceId, rate, direction });
-    const grab = () => { const data = new Uint8Array(96 * 54 * 4); engine.gl.readPixels(0, 0, 96, 54, engine.gl.RGBA, engine.gl.UNSIGNED_BYTE, data); return data; };
+    const grab = () => engine.readPixels(0, 0, 96, 54);;
     // What a restart would look like: the pattern at transport time 0.1 s.
     engine.render(p, [at('restart', 0.1, 1)], 1);
     const restarted = grab();
