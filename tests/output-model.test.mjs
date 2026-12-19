@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOutputConfig, createScreen, createSlice, createPolygonSlice, createMask, normalizeOutputConfig, screenFromComposition, duplicateSlice, shapePoints, OUTPUT_LIMITS } from '../src/output/output-model.js';
+import { load } from './impl.mjs';
+const { createOutputConfig, createScreen, createSlice, createPolygonSlice, createMask, normalizeOutputConfig, screenFromComposition, duplicateSlice, shapePoints, OUTPUT_LIMITS } = await load('output/output-model.js');
 
 const comp = { compositionWidth: 1280, compositionHeight: 720 };
 

@@ -16,6 +16,7 @@ import { listEffects, listSources, listAudioEffects } from '../src/fx/registry.j
 import { VERTEX_SHADER, BUILTIN_UNIFORMS, buildEffectShader, buildSourceShader, effectPasses, uniformName } from '../src/fx/shader-template.js';
 import { BLEND_MODES, COMPOSITE_FRAGMENT } from '../src/blends.js';
 import { GPU_VIDEO_FRAGMENT, GPU_VIDEO_UNIFORMS } from '../src/gpu-video/gl.js';
+import { SOURCE, EFFECT, TRANSFORM, COPY, CHANNELS, MASK, LEGACY_EFFECTS, LEGACY_SOURCES } from '../src/compositor-shaders.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = resolve(root, 'engine/catalog/fx-catalog.json');
@@ -50,6 +51,10 @@ export function buildCatalog() {
     builtinUniforms: BUILTIN_UNIFORMS,
     blends: { fragment: COMPOSITE_FRAGMENT, modes: BLEND_MODES },
     gpuVideo: { fragment: GPU_VIDEO_FRAGMENT, uniforms: GPU_VIDEO_UNIFORMS },
+    // The compositor's own passes (src/compositor-shaders.js) and the ids the
+    // legacy source and effect programs switch on.
+    compositor: { source: SOURCE, effect: EFFECT, transform: TRANSFORM, copy: COPY, channels: CHANNELS, mask: MASK,
+      legacySources: LEGACY_SOURCES, legacyEffects: LEGACY_EFFECTS },
     effects, sources, audioEffects,
   };
 }

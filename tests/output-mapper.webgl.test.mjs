@@ -5,12 +5,23 @@ import { sourceFile } from './src-server.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
 let browser;
 let server;
 let baseURL;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browserAvailable = existsSync(chrome);
+// PRISM_TEST_ENGINE=native: /output/mapper.js is tests/native-mapper-shim.js,
+// which renders through the engine's mapper (test.renderScreen).
+const NOT_NATIVE = {
+  'context loss is survived and rendering recovers after restore': 'WebGL context loss; the engine path is covered by engine-compositor.test.mjs',
+  'advanced output editor: add slice, drag handles, numeric math, undo, presets and close': 'the editor UI (it moves to Qt in stage 3)',
+  'advanced output editor: group rotation, bezier tangents, nudge scope, polygon match and overlay redraws': 'the editor UI (it moves to Qt in stage 3)',
+  'advanced output editor: multi-select scale/rotate, selection fields, match pair and list drag reordering': 'the editor UI (it moves to Qt in stage 3)',
+};
+const available = title => ({ skip: !browserAvailable || (NATIVE && (!nativeBinary() ? 'native engine not built' : NOT_NATIVE[title])) });
+let bridge = null;
 const FILES = ['output-model.js', 'geometry.js', 'mapper.js', 'editor.js', 'output-editor.css'];
 
 before(async () => {
@@ -20,7 +31,12 @@ before(async () => {
     const url = new URL(`../src/output/${name}`, import.meta.url);
     if (existsSync(url)) files.set(`/output/${name}`, await readFile(url));
   }
-  server = createServer((request, response) => {
+  if (NATIVE) {
+    files.set('/output/mapper.js', await readFile(new URL('./native-mapper-shim.js', import.meta.url)));
+    bridge = await startNativeBridge();
+  }
+  server = createServer(async (request, response) => {
+    if (bridge && await bridge.handle(request, response)) return;
     const source = sourceFile(request.url);
     if (source && !files.has(request.url)) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }
     const file = files.get(request.url);
@@ -34,6 +50,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  await bridge?.stop();
 });
 
 async function setup() {
@@ -80,7 +97,7 @@ const near = (actual, expected, tolerance, label = '') => {
   for (let i = 0; i < 3; i++) assert.ok(Math.abs(actual[i] - expected[i]) <= tolerance, `${label} expected ${expected} got ${actual}`);
 };
 
-test('default screen reproduces the composition pixels exactly', { skip: !browserAvailable }, async () => {
+test('default screen reproduces the composition pixels exactly', available("default screen reproduces the composition pixels exactly"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const config = createOutputConfig(ctx);
@@ -95,7 +112,7 @@ test('default screen reproduces the composition pixels exactly', { skip: !browse
   await page.close();
 });
 
-test('cropping the left half maps it to the full output and flipH mirrors it', { skip: !browserAvailable }, async () => {
+test('cropping the left half maps it to the full output and flipH mirrors it', available("cropping the left half maps it to the full output and flipH mirrors it"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const crop = screenWith([{ input: { rect: { x: 0, y: 0, width: 80, height: 90 } }, output: { corners: rectCorners({ x: 0, y: 0, width: 160, height: 90 }) } }]);
@@ -117,7 +134,7 @@ test('cropping the left half maps it to the full output and flipH mirrors it', {
   await page.close();
 });
 
-test('corner pin moves content with exact perspective', { skip: !browserAvailable }, async () => {
+test('corner pin moves content with exact perspective', available("corner pin moves content with exact perspective"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const right = screenWith([{ output: { corners: rectCorners({ x: 80, y: 0, width: 80, height: 90 }) } }]);
@@ -141,7 +158,7 @@ test('corner pin moves content with exact perspective', { skip: !browserAvailabl
   await page.close();
 });
 
-test('soft edge darkens the blend region monotonically', { skip: !browserAvailable }, async () => {
+test('soft edge darkens the blend region monotonically', available("soft edge darkens the blend region monotonically"), async () => {
   const page = await setup();
   const row = await page.evaluate(() => {
     renderAndRead(screenWith([{ input: { source: 'layer:white' }, softEdge: { left: 0.5, power: 2, gamma: 1.8 } }]));
@@ -154,7 +171,7 @@ test('soft edge darkens the blend region monotonically', { skip: !browserAvailab
   await page.close();
 });
 
-test('slice input masks and screen output masks hide pixels', { skip: !browserAvailable }, async () => {
+test('slice input masks and screen output masks hide pixels', available("slice input masks and screen output masks hide pixels"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const triangle = [{ x: 80, y: 5 }, { x: 150, y: 85 }, { x: 10, y: 85 }];
@@ -185,7 +202,7 @@ test('slice input masks and screen output masks hide pixels', { skip: !browserAv
   await page.close();
 });
 
-test('disabled, bypassed and non-solo slices are not drawn; colour correction applies', { skip: !browserAvailable }, async () => {
+test('disabled, bypassed and non-solo slices are not drawn; colour correction applies', available("disabled, bypassed and non-solo slices are not drawn; colour correction applies"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const blank = screen => { const r = renderAndRead(screen); return { drawn: r.drawn, max: Math.max(...last.filter((_, i) => i % 4 !== 3)) }; };
@@ -212,7 +229,7 @@ test('disabled, bypassed and non-solo slices are not drawn; colour correction ap
   await page.close();
 });
 
-test('identity warp grids match the plain slice and moved warp points bend the output', { skip: !browserAvailable }, async () => {
+test('identity warp grids match the plain slice and moved warp points bend the output', available("identity warp grids match the plain slice and moved warp points bend the output"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const diff = () => { let m = 0; for (let i = 0; i < last.length; i++) if (i % 4 !== 3) m = Math.max(m, Math.abs(last[i] - srcData[i])); return m; };
@@ -230,7 +247,7 @@ test('identity warp grids match the plain slice and moved warp points bend the o
   await page.close();
 });
 
-test('test card, identify and info overlays render', { skip: !browserAvailable }, async () => {
+test('test card, identify and info overlays render', available("test card, identify and info overlays render"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const screen = createOutputConfig(ctx).screens[0];
@@ -248,7 +265,7 @@ test('test card, identify and info overlays render', { skip: !browserAvailable }
   await page.close();
 });
 
-test('context loss is survived and rendering recovers after restore', { skip: !browserAvailable }, async () => {
+test('context loss is survived and rendering recovers after restore', available("context loss is survived and rendering recovers after restore"), async () => {
   const page = await setup();
   const result = await page.evaluate(async () => {
     const screen = createOutputConfig(ctx).screens[0];
@@ -272,7 +289,7 @@ test('context loss is survived and rendering recovers after restore', { skip: !b
   await page.close();
 });
 
-test('advanced output editor: add slice, drag handles, numeric math, undo, presets and close', { skip: !browserAvailable }, async () => {
+test('advanced output editor: add slice, drag handles, numeric math, undo, presets and close', available("advanced output editor: add slice, drag handles, numeric math, undo, presets and close"), async () => {
   const page = await setup();
   await page.setViewportSize({ width: 1280, height: 800 });
   const result = await page.evaluate(async () => {
@@ -355,7 +372,7 @@ test('advanced output editor: add slice, drag handles, numeric math, undo, prese
   await page.close();
 });
 
-test('raw bottom-up RGBA pixel sources render exactly like the canvas source and reuse their texture', { skip: !browserAvailable }, async () => {
+test('raw bottom-up RGBA pixel sources render exactly like the canvas source and reuse their texture', available("raw bottom-up RGBA pixel sources render exactly like the canvas source and reuse their texture"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     // readPixels order: the first row in memory is the bottom row of the image.
@@ -413,7 +430,7 @@ test('raw bottom-up RGBA pixel sources render exactly like the canvas source and
   await page.close();
 });
 
-test('screen delay shows the frame from delay ms ago and keeps zero delay copy-free', { skip: !browserAvailable }, async () => {
+test('screen delay shows the frame from delay ms ago and keeps zero delay copy-free', available("screen delay shows the frame from delay ms ago and keeps zero delay copy-free"), async () => {
   const page = await setup();
   const result = await page.evaluate(() => {
     const solid = (colour, w = 160, h = 90) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, w, h); return c; };
@@ -453,7 +470,7 @@ test('screen delay shows the frame from delay ms ago and keeps zero delay copy-f
   await page.close();
 });
 
-test('advanced output editor: group rotation, bezier tangents, nudge scope, polygon match and overlay redraws', { skip: !browserAvailable }, async () => {
+test('advanced output editor: group rotation, bezier tangents, nudge scope, polygon match and overlay redraws', available("advanced output editor: group rotation, bezier tangents, nudge scope, polygon match and overlay redraws"), async () => {
   const page = await setup();
   await page.setViewportSize({ width: 1280, height: 800 });
   const result = await page.evaluate(async () => {
@@ -562,7 +579,7 @@ test('advanced output editor: group rotation, bezier tangents, nudge scope, poly
   assert.deepEqual(result.pageErrors, []);
 });
 
-test('advanced output editor: multi-select scale/rotate, selection fields, match pair and list drag reordering', { skip: !browserAvailable }, async () => {
+test('advanced output editor: multi-select scale/rotate, selection fields, match pair and list drag reordering', available("advanced output editor: multi-select scale/rotate, selection fields, match pair and list drag reordering"), async () => {
   const page = await setup();
   await page.setViewportSize({ width: 1280, height: 800 });
   const result = await page.evaluate(async () => {

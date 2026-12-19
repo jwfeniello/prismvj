@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Animator, createAnimation, normalizeAnimation, foldPhase, shapeValue, outputValue, bandLevel } from '../src/animation.js';
-import { applyAnimations } from '../src/automation.js';
-import { createProject, createClip, validateProject, Transport } from '../src/model.js';
+import { load } from './impl.mjs';
+const { Animator, createAnimation, normalizeAnimation, foldPhase, shapeValue, outputValue, bandLevel } = await load('animation.js');
+const { applyAnimations } = await load('automation.js');
+const { createProject, createClip, validateProject, Transport } = await load('model.js');
 import { resolvePath, getPath, setPathNormalized, getPathNormalized, describePath } from '../src/params.js';
 
 const close = (actual, expected, epsilon = 1e-6) => assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} ≉ ${expected}`);

@@ -52,19 +52,87 @@ jobs:
 
       # The native engine (engine/, docs/cpp-port-plan.md). Not shipped yet;
       # built here so its C++ tests run and npm test can drive the real binary.
+      # Configuring fetches Diligent Core, glslang and SPIRV-Cross. The build
+      # folder sits in the short runner temp path (MAX_PATH). Hosted runners
+      # have no GPU, so the engine renders on WARP.
       - name: Build and test the native engine
         run: |
-          cmake -S engine -B engine/build -G "Visual Studio 17 2022" -A x64
-          cmake --build engine/build --config Release
-          ctest --test-dir engine/build -C Release --output-on-failure
-          "PRISM_ENGINE_PATH=$((Resolve-Path engine/build/Release/prism-engine.exe).Path)" >> $env:GITHUB_ENV
-        timeout-minutes: 15
+          $build = Join-Path $env:RUNNER_TEMP 'pe'
+          cmake -S engine -B $build -G "Visual Studio 17 2022" -A x64
+          cmake --build $build --config Release --parallel
+          ctest --test-dir $build -C Release --output-on-failure
+          "PRISM_ENGINE_PATH=$build\Release\prism-engine.exe" >> $env:GITHUB_ENV
+          "PRISM_ENGINE_ADAPTER=software" >> $env:GITHUB_ENV
+        timeout-minutes: 30
+
+      # The Qt UI (ui/, stage 3): its tests against the engine built above, then
+      # the installed folder (Qt's DLLs, the engine and the catalog beside
+      # prism-ui) through tests/qt-package.test.mjs. Uploaded as a preview; the
+      # release still ships the Electron app.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.3'
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Build, test and install the Qt UI
+        run: |
+          $ui = Join-Path $env:RUNNER_TEMP 'pui'
+          $install = Join-Path $env:RUNNER_TEMP 'prism-ui'
+          cmake -S ui -B $ui -G "Visual Studio 17 2022" -A x64 "-DPRISM_ENGINE_BINARY=$env:PRISM_ENGINE_PATH"
+          cmake --build $ui --config Release --parallel
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          & "$ui\Release\prism_ui_tests.exe"
+          if ($LASTEXITCODE) { throw "prism_ui_tests failed with exit code $LASTEXITCODE" }
+          Remove-Item Env:QT_QPA_PLATFORM
+          cmake --install $ui --config Release --prefix $install
+          $env:PRISM_UI_PACKAGE = $install
+          node --test tests/qt-package.test.mjs tests/launcher.test.mjs
+          if ($LASTEXITCODE) { throw "the packaged Qt UI test failed" }
+          # The release zip: the folder plus the licenses of everything in it.
+          node scripts/package-qt.mjs $install --out release
+          if ($LASTEXITCODE) { throw "packaging the Qt UI failed" }
+        timeout-minutes: 30
+
+      - name: Upload the Qt UI preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: prism-ui-preview-win-x64
+          path: release/PrismVJ-*-qt-preview-win-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
 
       # The WebGL and UI tests use the runner's installed Chrome with SwiftShader.
       # The step timeouts turn a stuck headless Chrome into a failure instead of a
       # job that waits out the full hour.
       - run: npm test
         timeout-minutes: 15
+
+      # Compiled shaders, so the native suites do not recompile the catalog.
+      - name: Restore the engine shader cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}\shader-cache
+          key: shaders-${{ hashFiles('engine/catalog/fx-catalog.json', 'engine/src/gpu/**') }}
+          restore-keys: shaders-
+
+      # The suites with a native backend, on the engine built above (WARP).
+      - run: npm run test:native
+        env:
+          PRISM_ENGINE_SHADER_CACHE: ${{ runner.temp }}\shader-cache
+        timeout-minutes: 15
+
+      # The C++ ports of the pure-logic modules, run under the JavaScript test
+      # files through the spec binding (Node-API, so Node's headers will do).
+      - name: Build the spec binding
+        run: |
+          cd native/spec
+          npx --yes node-gyp@11 rebuild
+          Copy-Item build/Release/prism_spec.node ../../electron/native/
+      - run: npm run test:spec
+        timeout-minutes: 5
 
       - run: npm run test:ui
         timeout-minutes: 15
@@ -110,6 +178,40 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+
+  # The native engine on Linux: protocol, pipe, status block and frame loop
+  # (the Vulkan GPU backend comes later in stage 1, so PRISM_GPU is off).
+  engine-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build and test the engine
+        run: |
+          cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release -DPRISM_GPU=OFF
+          cmake --build engine/build --parallel
+          ctest --test-dir engine/build --output-on-failure
+
+      # The client addon uses only Node-API, so a build against Node's headers
+      # loads in the tests the same way the Electron build loads in the app.
+      - name: Build the engine client addon
+        run: |
+          cd native/engine-client
+          npx --yes node-gyp@11 rebuild
+          cp build/Release/prism_engine_client.node ../../electron/native/
+
+      - name: Drive the engine from Node
+        run: node --test tests/engine-process.test.mjs tests/engine-host.test.mjs tests/engine-gpu.test.mjs tests/engine-compositor.test.mjs tests/engine-dmx.test.mjs
+
+      - name: Build the spec binding and run the logic suites on it
+        run: |
+          (cd native/spec && npx --yes node-gyp@11 rebuild)
+          npm run test:spec
 
   # The Electron end-to-end tests launch the real app. Several depend on the
   # network (ISF Library), free Pro DJ Link ports and real window timing, which

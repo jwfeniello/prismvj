@@ -7,6 +7,7 @@
 // WebGL engine against the native engine, or SwiftShader against a real GPU.
 //
 //   node scripts/golden-images.mjs render --out DIR [--engine js] [--gpu swiftshader|hardware] [--size 160x90] [--only TEXT]
+//   node scripts/golden-images.mjs render --engine native --inputs JS_DIR --out DIR [--only TEXT]
 //   node scripts/golden-images.mjs compare DIR_A DIR_B [--mean 0.5] [--max 3] [--tolerances FILE] [--write-tolerances FILE]
 //
 // Raw files are premultiplied RGBA8, rows bottom-up (LiveEngine.readPixels).
@@ -20,6 +21,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { sourceFile } from '../tests/src-server.mjs';
+import { compositionCases, withImages } from './composition-cases.mjs';
+
 
 const TIME = 1.25;
 const LEVELS = [0, 0.25, 0.5, 0.75, 1];
@@ -29,10 +32,115 @@ function option(args, name, fallback) {
   return index >= 0 && index + 1 < args.length ? args[index + 1] : fallback;
 }
 
+// The native engine (engine/) renders what it implements so far: the blend
+// and transition cases, as one pass of the catalog blend shader. Its inputs
+// are the JavaScript engine's own source renders (source/color-bars and
+// source/grid from --inputs), so the comparison isolates the blend itself.
+// The outgoing clip of a transition is drawn at weight 1 - progress, as the
+// JavaScript layer path does before mixing.
+async function renderNative(args) {
+  const out = resolve(option(args, 'out', 'test-results/golden/native'));
+  const inputs = resolve(option(args, 'inputs', 'test-results/golden/js'));
+  const only = option(args, 'only', '');
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+  const binary = resolveEngineBinary({ resourcesPath: null });
+  if (!binary) throw new Error('The native engine is not built: set PRISM_ENGINE_PATH or build engine/ into engine/build.');
+  const reference = JSON.parse(await readFile(join(inputs, 'manifest.json'), 'utf8'));
+  const { width, height } = reference;
+  const image = async id => {
+    const entry = reference.cases.find(item => item.id === id);
+    if (!entry?.file) throw new Error(`${inputs} has no ${id} render; run the JavaScript render first.`);
+    return readFile(join(inputs, `${entry.file}.rgba`));
+  };
+  const bars = await image('source/color-bars'), grid = await image('source/grid');
+  const catalog = JSON.parse(await readFile(new URL('../engine/catalog/fx-catalog.json', import.meta.url), 'utf8'));
+  const scaled = (pixels, factor) => Buffer.from(pixels.map(value => Math.round(value * factor)));
+  const texture = pixels => ({ width, height, pixels: pixels.toString('base64') });
+
+  const cases = [];
+  for (const mode of catalog.blends.modes.filter(item => item.supported)) {
+    for (const level of LEVELS) cases.push({ id: `blend/${mode.id}@${level}`, mode, level, transition: false, base: bars });
+  }
+  for (const mode of catalog.blends.modes.filter(item => item.supported && item.transition)) {
+    for (const level of LEVELS) cases.push({ id: `transition/${mode.id}@${level}`, mode, level, transition: true, base: scaled(bars, 1 - level) });
+  }
+
+  for (const item of await withImages(compositionCases(width, height), join(out, 'images'))) cases.push({ id: `composition/${item.id}`, composition: item });
+  // Every catalog source alone, then every catalog effect on the color-bars
+  // source at its default parameters, as the JavaScript render builds them.
+  const single = (source, effects = []) => {
+    const clip = { id: 'c', name: 'c', kind: 'source', source, color: '#ff6a38', params: {}, duration: 8, opacity: 1, volume: 0, useAudio: false, speed: 1, direction: 1, scale: 1, effects };
+    const project = { id: 'golden', width, height, speed: 1, bpm: 120, masterOpacity: 1, masterVolume: 0, crossfader: 0.5, decks: [{ id: 'd', name: 'd' }],
+      layers: [{ id: 'l', opacity: 1, volume: 0, blend: 'normal', group: 'none', effects: [], clips: { d: [clip] } }], groups: [], effects: [] };
+    return { project, voices: [{ layerId: 'l', clipId: 'c', voiceId: 'c', time: TIME, position: TIME / 8, weight: 1 }] };
+  };
+  for (const definition of catalog.sources.filter(item => ['shader', 'isf', 'canvas'].includes(item.kind))) cases.push({ id: `source/${definition.id}`, composition: single(definition.id) });
+  // (effects)
+  // as the JavaScript render builds them.
+  for (const definition of catalog.effects) {
+    const clip = { id: 'c', name: 'c', kind: 'source', source: 'color-bars', color: '#ff6a38', params: {}, duration: 8, opacity: 1, volume: 0, useAudio: false, speed: 1, direction: 1, scale: 1,
+      effects: [{ id: 'fx', type: definition.id, enabled: true, opacity: 1, blend: 'normal', params: {}, animations: {} }] };
+    const project = { id: 'golden', width, height, speed: 1, bpm: 120, masterOpacity: 1, masterVolume: 0, crossfader: 0.5, decks: [{ id: 'd', name: 'd' }],
+      layers: [{ id: 'l', opacity: 1, volume: 0, blend: 'normal', group: 'none', effects: [], clips: { d: [clip] } }], groups: [], effects: [] };
+    cases.push({ id: `effect/${definition.id}`, composition: { project, voices: [{ layerId: 'l', clipId: 'c', voiceId: 'c', time: TIME, position: TIME / 8, weight: 1 }] } });
+  }
+
+  const host = new EngineHost({ binary, testMode: true, app: 'golden-images' });
+  const hello = await host.start();
+  if (hello.backend === 'none') { await host.stop(); throw new Error('The native engine has no GPU device.'); }
+  await mkdir(out, { recursive: true });
+  const manifest = { engine: 'native', gpu: hello.backend, renderer: hello.adapter, width, height, time: TIME, inputs, created: new Date().toISOString(), cases: [] };
+  const timings = [];
+  try {
+    for (const item of cases.filter(entry => !only || entry.id.includes(only))) {
+      const file = item.id.replace(/[^A-Za-z0-9@._-]+/g, '_');
+      try {
+        const started = performance.now();
+        if (item.composition) {
+          await host.request('project.load', { project: item.composition.project });
+          // Two frames, as the JavaScript side renders at least twice: routers
+          // reading a layer above them see the previous frame's cache.
+          const first = await host.request('test.render', { now: TIME, voices: item.composition.voices });
+          const rendered = await host.request('test.render', { now: TIME, voices: item.composition.voices });
+          rendered.errors = [...first.errors, ...rendered.errors];
+          const read = await host.request('test.readPixels', {});
+          timings.push({ total: performance.now() - started, gpu: 0 });
+          const raw = Buffer.from(read.pixels, 'base64');
+          await writeFile(join(out, `${file}.rgba`), raw);
+          manifest.cases.push({ id: item.id, file, sha256: createHash('sha256').update(raw).digest('hex'), errors: rendered.errors, gpuError: 0 });
+          continue;
+        }
+        const result = await host.request('test.renderComponent', {
+          component: 'shader', width, height, vertex: catalog.vertexShader, fragment: catalog.blends.fragment,
+          uniforms: { uBlend: item.mode.index, uOpacity: item.level, uTime: TIME, uResolution: [width, height], uTransition: item.transition },
+          textures: { uBase: texture(item.base), uTop: texture(grid) },
+        });
+        timings.push({ total: performance.now() - started, gpu: result.ms });
+        const raw = Buffer.from(result.pixels, 'base64');
+        // The JavaScript renders are read from the opaque output canvas, which
+        // stores alpha as 1 and keeps the premultiplied colour. Do the same
+        // until the native engine has its own output stage.
+        for (let i = 3; i < raw.length; i += 4) raw[i] = 255;
+        await writeFile(join(out, `${file}.rgba`), raw);
+        manifest.cases.push({ id: item.id, file, sha256: createHash('sha256').update(raw).digest('hex'), errors: [], gpuError: 0 });
+      } catch (error) { manifest.cases.push({ id: item.id, failed: error.message }); }
+    }
+  } finally { await host.stop(); }
+  await writeFile(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  const failed = manifest.cases.filter(item => item.failed || item.errors?.length);
+  const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  console.log(`${manifest.cases.length} cases on ${hello.adapter} (${hello.backend}) -> ${out}${failed.length ? `; ${failed.length} failed` : ''}`);
+  console.log(`  per case: median ${median(timings.map(t => t.total)).toFixed(2)} ms round trip, ${median(timings.map(t => t.gpu)).toFixed(2)} ms draw + readback (first case includes shader compile: ${timings[0]?.total.toFixed(1)} ms)`);
+  for (const item of failed) console.log(`  ${item.id}: ${item.failed || item.errors.join(', ')}`);
+}
+
 async function render(args) {
   const out = resolve(option(args, 'out', 'test-results/golden/js'));
   const engineKind = option(args, 'engine', 'js');
-  if (engineKind !== 'js') throw new Error(`The ${engineKind} engine is not available yet; only "js" can render.`);
+  if (engineKind === 'native') return renderNative(args);
+  if (engineKind !== 'js') throw new Error(`Unknown engine "${engineKind}": use "js" or "native".`);
   const gpu = option(args, 'gpu', 'swiftshader');
   const [width, height] = option(args, 'size', '160x90').split('x').map(Number);
   const only = option(args, 'only', '');
@@ -52,7 +160,8 @@ async function render(args) {
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    const result = await page.evaluate(async ({ width, height, TIME, LEVELS, only }) => {
+    const compositions = await withImages(compositionCases(width, height), join(out, 'images'));
+    const result = await page.evaluate(async ({ width, height, TIME, LEVELS, only, compositions }) => {
       await import('/fx/builtins.js');
       const { createEngine } = await import('/engine-client.js');
       const registry = await import('/fx/registry.js');
@@ -111,16 +220,27 @@ async function render(args) {
           frame(l, clip('in', 'grid'), { transitionProgress: level, transitionIncoming: true, transitionMode: mode.id })]);
       } });
 
+      // Whole projects (scripts/composition-cases.mjs): voices by id become frames.
+      for (const item of compositions) cases.push({ id: `composition/${item.id}`, run: async () => {
+        const p = item.project;
+        const clips = new Map(p.layers.flatMap(l => Object.values(l.clips).flat()).map(c => [c.id, c]));
+        // Media loads asynchronously in the WebGL engine: wait for every image and mask.
+        for (const clip of clips.values()) if (clip.kind === 'image') await engine.prepare(clip);
+        for (const owner of [p, ...p.groups, ...p.layers, ...clips.values()]) if (owner.mask) await engine.prepareMask(owner);
+        const frames = item.voices.map(v => ({ ...v, layer: p.layers.find(l => l.id === v.layerId), clip: clips.get(v.clipId) }));
+        return draw(p, frames);
+      } });
+
       const results = [];
       for (const item of cases.filter(entry => !only || entry.id.includes(only))) {
         const before = errors.length;
         try {
-          const pixels = item.run();
+          const pixels = await item.run();
           results.push({ id: item.id, raw: base64(pixels), png: await toPNG(pixels), errors: errors.slice(before), gpuError: engine.gpuError() });
         } catch (error) { results.push({ id: item.id, failed: error.message }); }
       }
       return { renderer: engine.getStats().renderer, results };
-    }, { width, height, TIME, LEVELS, only });
+    }, { width, height, TIME, LEVELS, only, compositions });
 
     await mkdir(out, { recursive: true });
     const manifest = { engine: engineKind, gpu, renderer: result.renderer, width, height, time: TIME, created: new Date().toISOString(), cases: [] };

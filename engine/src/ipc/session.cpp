@@ -15,7 +15,7 @@ bool isKnownCommand(std::uint16_t type) {
   switch (static_cast<Command>(type)) {
     case Command::Hello: case Command::ProjectLoad: case Command::ProjectPatch: case Command::FxDefine: case Command::FxRemove:
     case Command::TransportFrame: return true;
-    default: return type <= 24 || isTestCommand(type);  // the rest of the documented range
+    default: return type <= 25 || isTestCommand(type);  // the rest of the documented range
   }
 }
 }  // namespace
@@ -66,6 +66,22 @@ std::vector<Message> Session::handle(const Message& message) {
   const json::Value* id = body.find("id");
   if (message.type == static_cast<std::uint16_t>(Command::Hello)) return {error("handshake", "hello was already received.")};
   if (isTestCommand(message.type) && !info_.testMode) return {reply(id, false, "Test commands need --test-mode.")};
+  if (handlers_) {
+    if (const auto found = handlers_->find(message.type); found != handlers_->end()) {
+      try {
+        json::Value result = found->second(body);
+        if (id) return {reply(id, true, std::move(result))};
+        return {};
+      } catch (const CommandError& problem) {
+        if (id) return {reply(id, false, problem.what())};
+        return {error("command:" + std::to_string(message.type), problem.what())};
+      } catch (const std::exception& problem) {
+        const std::string text = std::string("Engine failure: ") + problem.what();
+        if (id) return {reply(id, false, text)};
+        return {error("command:" + std::to_string(message.type), text)};
+      }
+    }
+  }
   if (message.type == static_cast<std::uint16_t>(Command::TestGpuError)) return {reply(id, true, json::Object{{"error", 0}})};
 
   if (!isKnownCommand(message.type)) return {error("type:" + std::to_string(message.type), "Unknown message type " + std::to_string(message.type) + ".")};

@@ -1,5 +1,5 @@
 // Composition data and a clock-driven transport. No DOM or media decoders live here.
-import { BLEND_IDS, TRANSITION_IDS, normalizeBlend } from './blends.js';
+import { BLEND_IDS, TRANSITION_IDS, isIsfBlend, normalizeBlend } from './blends.js';
 import { normalizeDashboard } from './dashboard.js';
 import { normalizeAnimations, BPM_SPEEDS } from './animation.js';
 import './fx/builtins.js';
@@ -182,6 +182,9 @@ function shortcuts(value) {
   });
 }
 
+// A clip transition: a blend that can mix two clips, or an ISF transition.
+const transitionId = value => isIsfBlend(value) ? value : choice(value, TRANSITION_IDS, 'normal');
+
 export function createLayer(name = 'Layer') {
   return { id: uid('layer'), name: string(name, 'Layer'), opacity: 1, volume: 1, av: 1, pan: 0, scale: 1, x: 0, y: 0, rotation: 0, blend: 'normal', group: 'none', bypass: false, solo: false,
     dashboard: normalizeDashboard(null, 'layer'),
@@ -254,7 +257,7 @@ export function validateProject(input) {
       scale: number(item.scale, 1, 0, 20), x: number(item.x, 0, -64, 64), y: number(item.y, 0, -64, 64),
       rotation: number(item.rotation, 0, -36000, 36000), ...transform3D(item), blend: normalizeBlend(item.blend),
       width: dimension(item.width), height: dimension(item.height), widthEnabled: bool(item.widthEnabled), heightEnabled: bool(item.heightEnabled),
-      blendFavorites: favorites(item.blendFavorites), transitionMode: item.transitionMode === 'random' ? 'random' : choice(normalizeBlend(item.transitionMode), TRANSITION_IDS, 'normal'),
+      blendFavorites: favorites(item.blendFavorites), transitionMode: item.transitionMode === 'random' ? 'random' : transitionId(normalizeBlend(item.transitionMode)),
       group: choice(item.group, ['A', 'B', 'none'], 'none'), bypass: bool(item.bypass), solo: bool(item.solo),
       transition: number(item.transition, 0, 0, 60), autoPilot: choice(item.autoPilot, AUTO, 'off'),
       groupId: groupIds.has(item.groupId) ? item.groupId : null, maskMode: choice(item.maskMode, ['none', 'luma', 'alpha', 'luma-invert', 'alpha-invert'], 'none'), locked: bool(item.locked),
@@ -473,7 +476,7 @@ export class Transport {
     entry.elapsed = 0; entry.fade = number(entry.layer.transition, 0, 0, 60);
     entry.transitionMode = entry.layer.transitionMode === 'random'
       ? TRANSITION_IDS[Math.floor(randomAt(seedFor(clip.id), ++entry.transitionSequence) * TRANSITION_IDS.length)] || 'normal'
-      : choice(entry.layer.transitionMode, TRANSITION_IDS, 'normal');
+      : transitionId(entry.layer.transitionMode);
     entry.current = { clip, position: relative !== null ? clip.inPoint + relative * (clip.outPoint - clip.inPoint)
       : saved ? number(saved.position, clip.inPoint, clip.inPoint, clip.outPoint) : clip.direction < 0 ? clip.outPoint : clip.inPoint,
       direction: this.project.directionPin && this.project.directionPin !== 'pause' ? (clip.direction < 0 ? -1 : 1) : saved?.direction || (clip.direction < 0 ? -1 : 1), directionInput: clip.direction,

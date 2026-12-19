@@ -9,3 +9,6 @@ native/link/build/
 electron/native/stale-*.node
 native/video/build/
 engine/build/
+native/engine-client/build/
+native/spec/build/
+electron/native/prism_spec.node

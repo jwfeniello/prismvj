@@ -55,8 +55,10 @@ function client(address) {
   };
 }
 
-test('the engine answers the handshake, test requests and unimplemented commands', options, async () => {
+test('the engine answers the handshake, test requests and unimplemented commands', options, async t => {
   const { child, address } = await startEngine(['--test-mode']);
+  // On a timeout the test body never reaches finally; this still stops the engine.
+  t.after(() => child.kill());
   try {
     const pipe = client(address);
     await pipe.ready;
@@ -70,16 +72,18 @@ test('the engine answers the handshake, test requests and unimplemented commands
     pipe.send(106, { id: 7 });
     assert.deepEqual(await pipe.next(), { type: 2, body: { id: 7, ok: true, result: { error: 0 } } });
 
+    // A project without layers is refused (or, without a GPU, project.load is unavailable).
     pipe.send(2, { id: 8, project: {} });
     const load = await pipe.next();
     assert.equal(load.type, 2);
     assert.equal(load.body.ok, false);
 
-    // A transport frame stream reports itself once, then the next request still answers.
-    for (let i = 0; i < 5; i++) pipe.send(6, { stamp: i, voices: [] });
+    // An unimplemented fire-and-forget stream (view.preview) reports itself
+    // once, then the next request still answers.
+    for (let i = 0; i < 5; i++) pipe.send(7, { project: null });
     const notice = await pipe.next();
     assert.equal(notice.type, 5);
-    assert.equal(notice.body.key, 'unimplemented:6');
+    assert.equal(notice.body.key, 'unimplemented:7');
     pipe.send(106, { id: 9 });
     assert.equal((await pipe.next()).body.id, 9);
     pipe.end();
@@ -94,8 +98,9 @@ test('the engine answers the handshake, test requests and unimplemented commands
   } finally { child.kill(); }
 });
 
-test('the engine refuses a client that speaks another protocol version', options, async () => {
+test('the engine refuses a client that speaks another protocol version', options, async t => {
   const { child, address } = await startEngine();
+  t.after(() => child.kill());
   try {
     const pipe = client(address);
     await pipe.ready;

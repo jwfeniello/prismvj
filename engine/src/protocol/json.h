@@ -59,4 +59,29 @@ inline constexpr int kMaxDepth = 64;
 Value parse(std::string_view text);
 std::string serialize(const Value& value);
 
+// In-place access to a value's own array or object storage, for code that
+// owns a freshly parsed document (copies share storage, so mutate only values
+// nothing else refers to). Null when the value is not of that type.
+inline Object* mutableObject(Value& value) { auto* p = std::get_if<std::shared_ptr<Object>>(&value.data); return p ? p->get() : nullptr; }
+inline Array* mutableArray(Value& value) { auto* p = std::get_if<std::shared_ptr<Array>>(&value.data); return p ? p->get() : nullptr; }
+
+// Copy-on-write update for transport.frame params and project patches: returns
+// a value equal to `root` with the element at `path` (segments separated by
+// '/') set to `value`. Only the objects and arrays along the path are copied;
+// everything else is shared with `root`. An array segment names an element by
+// its "id", or by index if no element has that id. Returns false and leaves
+// `out` untouched if a segment names nothing (missing object keys are added
+// at the last segment only).
+bool withPath(const Value& root, std::string_view path, Value value, Value& out);
+
+// One project.patch operation (docs/engine-protocol.md, "Patch operations"),
+// copy-on-write like withPath:
+//   { op: "set", path, value }       the element or key at path becomes value
+//   { op: "insert", path, index?, value }  path names an array; value goes at
+//                                    index (clamped; at the end without one)
+//   { op: "remove", path }            the element (by id) or key at path goes
+//   { op: "move", path, index }       the element at path moves to index in its array
+// False (and `out` untouched) when the operation is malformed or names nothing.
+bool applyPatch(const Value& root, const Value& op, Value& out);
+
 }  // namespace prism::json

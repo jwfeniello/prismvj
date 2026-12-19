@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { createRequire } from 'node:module';
 import { VIDEO_EFFECTS, videoEffect, LEGACY_EFFECT_IDS } from '../src/fx/video-effects.js';
 import { PARAM_TYPES, effectPasses } from '../src/fx/shader-template.js';
 
@@ -15,8 +16,100 @@ const LEGACY_IDS = ['invert', 'grayscale', 'brightness', 'contrast', 'saturation
 const IDENTITY_DEFAULTS = new Set(['transform-2d', 'brightness', 'contrast', 'saturation', 'hue']);
 
 let browser, server, page;
+// PRISM_TEST_ENGINE=native runs the GPU cases on the native engine instead
+// (test.renderComponent with "effect"; scripts/test-native.mjs).
+const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
+const nativeHost = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs') : null;
+const nativeBinary = nativeHost?.resolveEngineBinary({ resourcesPath: null });
+const gpuAvailable = NATIVE ? !!nativeBinary : browserAvailable;
+let host = null, fx = null;
+
+// Test images: unpremultiplied 0..255 rgba patterns, returned premultiplied
+// as RGBA8 rows with row 0 at the bottom. Shared by the browser runner (as
+// source text) and the native backend.
+function patternData(spec, W, H) {
+  const hsv = (h, s, v) => {
+    const f = n => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return [f(5), f(3), f(1)];
+  };
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let rgba;
+      if (spec.kind === 'flat') rgba = spec.color;
+      else if (spec.kind === 'split') rgba = x < W / 2 ? spec.left : spec.right;
+      else {
+        const checker = (Math.floor(x / 12) + Math.floor(y / 12)) % 2 ? 1 : 0.6;
+        const rgb = hsv(x / W, 0.85, (0.12 + 0.88 * y / (H - 1)) * checker);
+        rgba = [...rgb.map(v => v * 255), y >= H - 6 ? 128 : 255];
+      }
+      const i = (y * W + x) * 4;
+      const a = rgba[3] / 255;
+      data[i] = Math.round(rgba[0] * a);
+      data[i + 1] = Math.round(rgba[1] * a);
+      data[i + 2] = Math.round(rgba[2] * a);
+      data[i + 3] = Math.round(rgba[3]);
+    }
+  }
+  return data;
+}
+
+// The page runner's fx interface, on the native engine.
+function nativeRunner() {
+  const image = spec => ({ width: W, height: H, pixels: Buffer.from(patternData(spec, W, H)).toString('base64') });
+  const render = async (id, options = {}) => {
+    const { params = {}, input = { kind: 'test' }, previous = null, time = 1.37, beat = 2.3, audio = [0.5, 0.4, 0.3, 0.6] } = options;
+    const reply = await host.request('test.renderComponent', { component: 'effect', effect: id, params, input: image(input), previous: previous ? image(previous) : undefined, time, beat, audio, width: W, height: H });
+    if (reply.failures.length) return { error: reply.failures.map(f => f.log).join(' ') };
+    const bytes = Buffer.from(reply.pixels, 'base64');
+    return { pixels: Float32Array.from(bytes, v => v / 255), inputData: patternData(input, W, H), glError: 0 };
+  };
+  return {
+    floatTargets: false,
+    async compileAll() {
+      const failures = [];
+      for (const def of VIDEO_EFFECTS) {
+        const reply = await host.request('test.renderComponent', { component: 'effect', effect: def.id, compile: true, width: W, height: H });
+        for (const failure of reply.failures) failures.push({ id: def.id, pass: failure.pass, log: failure.log });
+      }
+      return failures;
+    },
+    async stats(id, options) {
+      const result = await render(id, options);
+      if (result.error) return { id, error: result.error };
+      const { pixels, inputData, glError } = result;
+      let finite = true, valid = true, diff = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = pixels[i + 3];
+        for (let c = 0; c < 4; c++) {
+          const v = pixels[i + c];
+          if (!Number.isFinite(v)) finite = false;
+          else if (v < -0.002 || v > 1.002 || (c < 3 && v > a + 0.004)) valid = false;
+          diff += Math.abs(v - inputData[i + c] / 255);
+        }
+      }
+      return { id, glError, finite, valid, diff: diff / pixels.length };
+    },
+    async sample(id, options, points) {
+      const result = await render(id, options);
+      if (result.error) throw new Error(`${id}: ${result.error}`);
+      return points.map(([x, y]) => {
+        const i = (y * W + x) * 4, p = result.pixels;
+        const a = p[i + 3];
+        return [0, 1, 2].map(c => Math.round(a > 0.0001 ? p[i + c] / a * 255 : 0)).concat(Math.round(a * 255));
+      });
+    },
+  };
+}
 
 before(async () => {
+  if (NATIVE) {
+    if (!nativeBinary) return;
+    host = new nativeHost.EngineHost({ binary: nativeBinary, testMode: true });
+    await host.start();
+    fx = nativeRunner();
+    return;
+  }
   if (!browserAvailable) return;
   const files = {
     '/shader-template.js': await readFile(new URL('../src/fx/shader-template.js', import.meta.url)),
@@ -32,16 +125,17 @@ before(async () => {
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.evaluate(installRunner, { W, H });
+  await page.evaluate(installRunner, { W, H, patternSource: patternData.toString() });
 });
 
 after(async () => {
+  await host?.stop();
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
 // Runs inside the page: a minimal test-only GL host for catalog effects.
-async function installRunner({ W, H }) {
+async function installRunner({ W, H, patternSource }) {
   const template = await import('/shader-template.js');
   const { VIDEO_EFFECTS } = await import('/video-effects.js');
   const canvas = document.createElement('canvas');
@@ -105,33 +199,8 @@ async function installRunner({ W, H }) {
     return { tex, fb };
   });
 
-  // Patterns are unpremultiplied 0..255 rgba, uploaded premultiplied.
-  const hsv = (h, s, v) => {
-    const f = n => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
-    return [f(5), f(3), f(1)];
-  };
-  const pattern = spec => {
-    const data = new Uint8Array(W * H * 4);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        let rgba;
-        if (spec.kind === 'flat') rgba = spec.color;
-        else if (spec.kind === 'split') rgba = x < W / 2 ? spec.left : spec.right;
-        else {
-          const checker = (Math.floor(x / 12) + Math.floor(y / 12)) % 2 ? 1 : 0.6;
-          const rgb = hsv(x / W, 0.85, (0.12 + 0.88 * y / (H - 1)) * checker);
-          rgba = [...rgb.map(v => v * 255), y >= H - 6 ? 128 : 255];
-        }
-        const i = (y * W + x) * 4;
-        const a = rgba[3] / 255;
-        data[i] = Math.round(rgba[0] * a);
-        data[i + 1] = Math.round(rgba[1] * a);
-        data[i + 2] = Math.round(rgba[2] * a);
-        data[i + 3] = Math.round(rgba[3]);
-      }
-    }
-    return data;
-  };
+  // Patterns are unpremultiplied 0..255 rgba, uploaded premultiplied (patternData).
+  const pattern = spec => new Function(`return (${patternSource})`)()(spec, W, H);
 
   // Returns premultiplied float rgba of the final pass.
   const render = (id, options = {}) => {
@@ -227,7 +296,7 @@ async function installRunner({ W, H }) {
   };
 }
 
-const sample = (id, options, points) => page.evaluate(([id, options, points]) => window.fx.sample(id, options, points), [id, options, points]);
+const sample = (id, options, points) => NATIVE ? fx.sample(id, options, points) : page.evaluate(([id, options, points]) => window.fx.sample(id, options, points), [id, options, points]);
 const near = (actual, expected, tolerance = 3, label = '') => {
   assert.equal(actual.length, expected.length);
   actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance, `${label} expected ${JSON.stringify(expected)} got ${JSON.stringify(actual)}`));
@@ -295,13 +364,16 @@ test('legacy effects keep their ids and single amount param', () => {
   assert.equal(videoEffect('hue-rotate').name, 'Hue Rotate');
 });
 
-test('every effect pass compiles and links', { skip: !browserAvailable }, async () => {
-  const failures = await page.evaluate(() => window.fx.compileAll());
+test('every effect pass compiles and links', { skip: !gpuAvailable }, async () => {
+  const failures = NATIVE ? await fx.compileAll() : await page.evaluate(() => window.fx.compileAll());
   assert.deepEqual(failures, [], `failing effects:\n${failures.map(f => `${f.id} [pass ${f.pass}]\n${f.log}`).join('\n')}`);
 });
 
-test('every effect renders valid output with default params', { skip: !browserAvailable }, async () => {
-  const results = await page.evaluate(([ids, feedbackIds]) => ids.map(id => window.fx.stats(id, feedbackIds.includes(id) ? { previous: { kind: 'flat', color: [255, 255, 255, 255] } } : {})), [VIDEO_EFFECTS.map(e => e.id), VIDEO_EFFECTS.filter(e => e.feedback).map(e => e.id)]);
+test('every effect renders valid output with default params', { skip: !gpuAvailable }, async () => {
+  const ids = VIDEO_EFFECTS.map(e => e.id), feedbackIds = VIDEO_EFFECTS.filter(e => e.feedback).map(e => e.id);
+  const results = NATIVE
+    ? await Promise.all(ids.map(id => fx.stats(id, feedbackIds.includes(id) ? { previous: { kind: 'flat', color: [255, 255, 255, 255] } } : {})))
+    : await page.evaluate(([ids, feedbackIds]) => ids.map(id => window.fx.stats(id, feedbackIds.includes(id) ? { previous: { kind: 'flat', color: [255, 255, 255, 255] } } : {})), [ids, feedbackIds]);
   const problems = [];
   for (const result of results) {
     if (result.error) problems.push(`${result.id}: ${result.error}`);
@@ -316,7 +388,7 @@ test('every effect renders valid output with default params', { skip: !browserAv
   assert.deepEqual(problems, []);
 });
 
-test('effect semantics match their names', { skip: !browserAvailable }, async () => {
+test('effect semantics match their names', { skip: !gpuAvailable }, async () => {
   const white = { kind: 'flat', color: [255, 255, 255, 255] };
   const swatch = { kind: 'flat', color: [200, 100, 50, 255] };
   const L = [10, 27], R = [85, 27], C = [48, 27];

@@ -4,18 +4,30 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { createRequire } from 'node:module';
 
 // Renders ISF shaders through the real runtime (src/fx/isf-runtime.js) on
-// SwiftShader WebGL2 and checks pixels of the premultiplied output.
+// SwiftShader WebGL2 and checks pixels of the premultiplied output. With
+// PRISM_TEST_ENGINE=native the same cases run on the native engine's ISF host
+// (engine/src/core/isf.cpp) through test.renderComponent instead.
+const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
+let host = null;
 let browser;
 let server;
 let baseURL;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const browserAvailable = existsSync(chrome);
+const nativeBinary = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs').resolveEngineBinary({ resourcesPath: null }) : null;
+const browserAvailable = NATIVE ? !!nativeBinary : existsSync(chrome);
 const SIZE = 8;
 
 before(async () => {
   if (!browserAvailable) return;
+  if (NATIVE) {
+    const { EngineHost } = createRequire(import.meta.url)('../electron/engine-host.cjs');
+    host = new EngineHost({ binary: nativeBinary, testMode: true });
+    await host.start();
+    return;
+  }
   const files = new Map([
     ['/isf.js', await readFile(new URL('../src/fx/isf.js', import.meta.url))],
     ['/isf-runtime.js', await readFile(new URL('../src/fx/isf-runtime.js', import.meta.url))],
@@ -30,20 +42,43 @@ before(async () => {
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 });
 after(async () => {
+  await host?.stop();
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
 // frames: [{ params, time, progress, input: [r,g,b,a] (premultiplied 0..1), end: [...], audio: { fft:[...], wave:[...] }, sample: [[x, y]] }]
 // Returns { kind, warnings, errors, frames: [{ pixels: { 'x,y': [r,g,b,a] } | null }] }.
-async function render(text, { vertex = '', frames = [{}], size = SIZE } = {}) {
+let instances = 0;
+async function renderNative(text, { vertex = '', frames = [{}], size = SIZE, assets = null } = {}) {
+  const { parseISF } = await import('../src/fx/isf.js');
+  const { definition, kind, warnings } = parseISF(text, { fileName: 'fixture.fs', vertex, assets });
+  const instance = `case-${++instances}`, errors = [], results = [];
+  for (const frame of frames) {
+    const reply = await host.request('test.renderComponent', { component: 'isf', definition, instance, width: size, height: size, params: frame.params || {}, time: frame.time ?? 0,
+      progress: frame.progress ?? 0, input: frame.input ? { color: frame.input } : undefined, end: frame.end ? { color: frame.end } : undefined, audio: frame.audio });
+    for (const key of reply.errors) errors.push(key.startsWith('compile:isf:') ? `${definition.name} (ISF) could not compile: ${key}` : key);
+    if (!reply.pixels) { results.push({ pixels: null }); continue; }
+    const data = Buffer.from(reply.pixels, 'base64'), pixels = {};
+    for (const [x, y] of frame.sample || [[size / 2, size / 2]]) pixels[`${x},${y}`] = [...data.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+    results.push({ pixels });
+  }
+  return { kind, warnings, errors, frames: results };
+}
+
+async function render(text, options = {}) {
+  if (NATIVE) return renderNative(text, options);
+  return renderBrowser(text, options);
+}
+
+async function renderBrowser(text, { vertex = '', frames = [{}], size = SIZE, assets = null } = {}) {
   const page = await browser.newPage();
   try {
     await page.goto(baseURL);
-    return await page.evaluate(async ({ text, vertex, frames, size }) => {
+    return await page.evaluate(async ({ text, vertex, frames, size, assets }) => {
       const { parseISF } = await import('/isf.js');
       const { IsfRuntime } = await import('/isf-runtime.js');
-      const { definition, kind, warnings } = parseISF(text, { fileName: 'fixture.fs', vertex });
+      const { definition, kind, warnings } = parseISF(text, { fileName: 'fixture.fs', vertex, assets });
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = size;
       const gl = canvas.getContext('webgl2');
@@ -66,6 +101,10 @@ async function render(text, { vertex = '', frames = [{}], size = SIZE } = {}) {
         const end = frame.end ? filled(frame.end) : null;
         runtime.prewarm(definition);
         runtime.flush();
+        // Bundled images decode asynchronously in the browser: wait for them.
+        for (const url of Object.values(definition.isf.assets || {})) {
+          for (let i = 0; i < 100 && !runtime._asset(url); i++) await new Promise(resolve => setTimeout(resolve, 10));
+        }
         const output = runtime.run('instance', definition, { input, start: input, end, progress: frame.progress ?? 0, params: frame.params || {}, time: frame.time ?? 0, width: size, height: size });
         if (!output) { results.push({ pixels: null }); continue; }
         gl.bindFramebuffer(gl.FRAMEBUFFER, output.framebuffer);
@@ -76,7 +115,7 @@ async function render(text, { vertex = '', frames = [{}], size = SIZE } = {}) {
         results.push({ pixels });
       }
       return { kind, warnings, errors, frames: results };
-    }, { text, vertex, frames, size });
+    }, { text, vertex, frames, size, assets });
   } finally { await page.close(); }
 }
 
@@ -199,6 +238,29 @@ test('a shader that does not compile reports the GPU error and renders nothing',
   assert.equal(result.frames[0].pixels, null);
   assert.match(result.errors[0], /could not compile/);
 });
+test('ISF FLOAT buffers keep precision below one 8-bit step', { skip: !browserAvailable }, async () => {
+  const text = isf({ PASSES: [{ TARGET: 'acc', PERSISTENT: true, FLOAT: true }, {}] }, `void main() {
+  if (PASSINDEX == 0) gl_FragColor = vec4(IMG_THIS_PIXEL(acc).r + 0.001, 0.0, 0.0, 1.0);
+  else gl_FragColor = vec4(IMG_THIS_PIXEL(acc).r * 50.0, 0.0, 0.0, 1.0);
+}`);
+  const result = await render(text, { frames: Array.from({ length: 10 }, () => ({})) });
+  assert.deepEqual(result.errors, []);
+  // Ten steps of 0.001, each under half an 8-bit step: only a float buffer keeps them.
+  near(at(result, 9), [128, 0, 0, 255], 4);
+});
+
+test('ISF imported images come from the bundled data: URLs, top row up', { skip: !browserAvailable }, async () => {
+  const { encodePNG } = await import('../scripts/png.mjs');
+  const rgba = new Uint8Array(4 * 4 * 4);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) rgba.set(y < 2 ? [255, 0, 0, 255] : [0, 0, 255, 255], (y * 4 + x) * 4);
+  const assets = { 'tex.png': `data:image/png;base64,${encodePNG(4, 4, rgba).toString('base64')}` };
+  const text = isf({ IMPORTED: { tex: { PATH: 'tex.png' } } }, 'void main() { gl_FragColor = IMG_NORM_PIXEL(tex, isf_FragNormCoord); }');
+  const result = await render(text, { assets, frames: [{ sample: [[4, 1], [4, 6]] }] });
+  assert.deepEqual(result.errors, []);
+  near(at(result, 0, '4,1'), [0, 0, 255, 255], 2, 'the bottom of the frame shows the bottom of the image');
+  near(at(result, 0, '4,6'), [255, 0, 0, 255], 2, 'the top shows the top');
+});
+
 test('built-in Stop Motion, Delay RGB and Freeze keep frame history', { skip: !browserAvailable }, async () => {
   const { MANUAL_ISF_EFFECTS } = await import('../src/fx/manual-effects.js');
   const text = id => MANUAL_ISF_EFFECTS.find(effect => effect.id === id).text;

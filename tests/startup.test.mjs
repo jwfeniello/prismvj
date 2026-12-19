@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import electronBinary from 'electron';
 import startup from '../electron/startup.cjs';
+import engineHost from '../electron/engine-host.cjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const { isAutomatedLaunch, validateBuiltPage } = startup;
+const { resolveEngineBinary } = engineHost;
 
 test('test and debugging launches are hidden without depending on one environment flag', () => {
   assert.equal(isAutomatedLaunch({ env: {}, argv: ['electron', '.'] }), false);
@@ -41,10 +43,11 @@ test('build preflight identifies missing pages and incomplete assets in a dispos
   }
 });
 
-function runFixture(folder, profile) {
+function runFixture(folder, profile, extra = {}) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, PRISM_FIXTURE_PROFILE: profile };
-    for (const key of ['PRISM_HEADLESS', 'PRISM_TEST_DATA', 'PRISM_DEV_URL', 'ELECTRON_RUN_AS_NODE', 'NODE_TEST_CONTEXT', 'CI']) delete env[key];
+    for (const key of ['PRISM_HEADLESS', 'PRISM_TEST_DATA', 'PRISM_DEV_URL', 'PRISM_ENGINE', 'ELECTRON_RUN_AS_NODE', 'NODE_TEST_CONTEXT', 'CI']) delete env[key];
+    Object.assign(env, extra);
     const child = spawn(electronBinary, [folder, '--remote-debugging-port=0'], { cwd: folder, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     const timer = setTimeout(() => { child.kill(); reject(new Error('Startup fixture did not exit within 20 seconds.')); }, 20000);
@@ -98,6 +101,27 @@ test('Electron startup failure stays silent and debugger-launched windows never 
       const result = await runFixture(temporary, profile);
       assert.equal(result.code, 0, JSON.stringify(result));
       assert.equal(await readFile(lifecycle, 'utf8'), 'window-created\nvisible=false\n');
+    });
+    await t.test('a requested native engine that is missing stops startup silently, before any window', async () => {
+      await rm(lifecycle, { force: true });
+      const missing = path.join(temporary, 'no-engine', 'prism-engine.exe');
+      const result = await runFixture(temporary, profile, { PRISM_ENGINE: 'native', PRISM_ENGINE_PATH: missing });
+      assert.equal(result.code, 1, JSON.stringify(result));
+      assert.match(result.stderr, /PrismVJ could not start:.*engine binary is missing/);
+      assert.equal(await readFile(lifecycle, 'utf8').catch(error => error.code === 'ENOENT' ? '' : Promise.reject(error)), '');
+      assert.match(await readFile(path.join(profile, 'prism.log'), 'utf8'), /Startup failed:.*engine binary is missing/);
+    });
+    const engine = resolveEngineBinary({ env: process.env, resourcesPath: null, appRoot: root });
+    await t.test('the native engine starts hidden with a hidden launch and stops when the app quits', { skip: !engine && 'native engine not built' }, async () => {
+      await rm(lifecycle, { force: true });
+      const result = await runFixture(temporary, profile, { PRISM_ENGINE: 'native', PRISM_ENGINE_PATH: engine });
+      assert.equal(result.code, 0, JSON.stringify(result));
+      assert.equal(await readFile(lifecycle, 'utf8'), 'window-created\nvisible=false\n');
+      const ready = /Engine ready: \S+ protocol 0, pid (\d+)/.exec(await readFile(path.join(profile, 'prism.log'), 'utf8'));
+      assert.ok(ready, 'the log records the engine handshake');
+      const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+      for (let i = 0; i < 20 && alive(Number(ready[1])); i++) await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(alive(Number(ready[1])), false, 'the engine exits with the app');
     });
   } finally {
     const resolved = path.resolve(temporary);

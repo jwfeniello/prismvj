@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PrismLTCDecoder } from '../public/ltc-worklet.js';
-import {
+import { load } from './impl.mjs';
+const { PrismLTCDecoder } = await load('../public/ltc-worklet.js');
+const {
   timecodeToSeconds, secondsToTimecode, timecodeToFrames, framesToTimecode, parseTimecode, formatTimecode,
   encodeLTC, generateLTC, ltcBits, clipTimeFromTimecode, frameRate, TimecodeInput,
-} from '../src/smpte.js';
+} = await load('smpte.js');
 
 const DF = { fps: 29.97, dropFrame: true };
 

@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { PARAM_TYPES, normalizeParam, uniformName } from '../src/fx/shader-template.js';
+import { createRequire } from 'node:module';
+import { PARAM_TYPES, normalizeParam, uniformName, colorToVec4 } from '../src/fx/shader-template.js';
 import { SOURCES, SOURCE_CATEGORIES, sourceDefinition } from '../src/fx/sources.js';
 import { TEXT_ANIMATOR, normalizeTextParams } from '../src/fx/text-animator.js';
 
@@ -16,6 +17,37 @@ const STATIC_IDS = new Set(['solid', 'gradient', 'checkered', 'color-bars', 'ram
 // Sources that fill the frame with one colour by design.
 const FLAT_IDS = new Set(['solid', 'strobe']);
 const TIMES = [0.37, 1.91];
+// PRISM_TEST_ENGINE=native runs the GPU cases on the native engine instead
+// (test.renderComponent with "source" and "shader"; scripts/test-native.mjs).
+const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
+const nativeHost = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs') : null;
+const nativeBinary = nativeHost?.resolveEngineBinary({ resourcesPath: null });
+const gpuAvailable = NATIVE ? !!nativeBinary : browserAvailable;
+let host = null;
+
+// Shared by the page runner (as source text) and the native backend.
+function audioAt(time) { return time < 1 ? [0.2, 0.3, 0.1, 0.25] : [0.9, 0.7, 0.8, 0.85]; }
+function pixelStats(pixels) {
+  let visible = 0, premultiplied = true, uniform = true;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const a = pixels[i + 3];
+    if (a > 0) visible++;
+    if (pixels[i] > a + 1 || pixels[i + 1] > a + 1 || pixels[i + 2] > a + 1) premultiplied = false;
+    for (let c = 0; c < 4; c++) if (pixels[i + c] !== pixels[c]) uniform = false;
+  }
+  return { visible, premultiplied, uniform };
+}
+function pixelDifference(a, b) { let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]); return sum; }
+
+const nativeSource = async (definition, params, time) => {
+  const reply = await host.request('test.renderComponent', { component: 'source', source: definition.id, params, time, beat: time * 2, audio: audioAt(time), width: 96, height: 54 });
+  return reply.error ? { error: reply.error } : { pixels: Buffer.from(reply.pixels, 'base64') };
+};
+const nativeLegacy = async (legacy, index, color, time) => {
+  const reply = await host.request('test.renderComponent', { component: 'shader', width: 96, height: 54, fragment: legacy,
+    uniforms: { uSource: index, uTime: time, uColor: colorToVec4(color).slice(0, 3), uFit: [1, 1], uAspect: 96 / 54, uChannels: [1, 1, 1], uIgnoreAlpha: false } });
+  return Buffer.from(reply.pixels, 'base64');
+};
 
 let browser;
 let server;
@@ -23,10 +55,17 @@ let baseURL;
 let legacyShader;
 
 before(async () => {
+  if (NATIVE) {
+    ({ SOURCE: legacyShader } = await import('../src/compositor-shaders.js'));
+    if (!nativeBinary) return;
+    host = new nativeHost.EngineHost({ binary: nativeBinary, testMode: true });
+    await host.start();
+    return;
+  }
   if (!browserAvailable) return;
   const files = new Map();
   for (const name of ['shader-template.js', 'sources.js', 'text-animator.js']) files.set(`/fx/${name}`, await readFile(new URL(`../src/fx/${name}`, import.meta.url)));
-  legacyShader = /const SOURCE = `([\s\S]*?)`;/.exec(await readFile(new URL('../src/engine.js', import.meta.url), 'utf8'))[1];
+  ({ SOURCE: legacyShader } = await import('../src/compositor-shaders.js'));
   server = createServer((request, response) => {
     const file = files.get(request.url);
     response.setHeader('Content-Type', file ? 'text/javascript' : 'text/html');
@@ -37,6 +76,7 @@ before(async () => {
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 });
 after(async () => {
+  await host?.stop();
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
 });
@@ -46,7 +86,8 @@ after(async () => {
 async function glPage() {
   const page = await browser.newPage();
   await page.goto(baseURL);
-  await page.evaluate(async () => {
+  await page.evaluate(async ({ shared }) => {
+    const [audioAt, pixelStats, pixelDifference] = shared.map(source => new Function(`return (${source})`)());
     const template = await import('/fx/shader-template.js');
     const { SOURCES, sourceDefinition } = await import('/fx/sources.js');
     const canvas = document.getElementById('gl');
@@ -74,7 +115,6 @@ async function glPage() {
       gl.readPixels(0, 0, 96, 54, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return pixels;
     };
-    const audioAt = time => time < 1 ? [0.2, 0.3, 0.1, 0.25] : [0.9, 0.7, 0.8, 0.85];
     const drawSource = (built, definition, values, time) => {
       const u = built.locations;
       gl.viewport(0, 0, 96, 54);
@@ -103,19 +143,9 @@ async function glPage() {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return read();
     };
-    const stats = pixels => {
-      let visible = 0, premultiplied = true, uniform = true;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const a = pixels[i + 3];
-        if (a > 0) visible++;
-        if (pixels[i] > a + 1 || pixels[i + 1] > a + 1 || pixels[i + 2] > a + 1) premultiplied = false;
-        for (let c = 0; c < 4; c++) if (pixels[i + c] !== pixels[c]) uniform = false;
-      }
-      return { visible, premultiplied, uniform };
-    };
-    const difference = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]); return sum; };
+    const stats = pixelStats, difference = pixelDifference;
     window.fx = { gl, template, SOURCES, sourceDefinition, build, drawSource, drawLegacy, stats, difference, vertexError: vertex.error };
-  });
+  }, { shared: [audioAt, pixelStats, pixelDifference].map(fn => fn.toString()) });
   return page;
 }
 
@@ -166,10 +196,18 @@ test('source definitions are well formed', () => {
   assert.equal(sourceDefinition('missing'), null);
 });
 
-test('every source compiles, links and renders valid animated output', { skip: !browserAvailable }, async () => {
-  const page = await glPage();
+test('every source compiles, links and renders valid animated output', { skip: !gpuAvailable }, async () => {
+  const page = NATIVE ? null : await glPage();
   try {
-    const results = await page.evaluate(times => fx.SOURCES.map(definition => {
+    const results = NATIVE ? await Promise.all(SOURCES.map(async definition => {
+      const frames = [];
+      for (const time of TIMES) {
+        const frame = await nativeSource(definition, {}, time);
+        if (frame.error) return { id: definition.id, error: frame.error };
+        frames.push(frame.pixels);
+      }
+      return { id: definition.id, glError: 0, stats: frames.map(pixelStats), change: pixelDifference(frames[0], frames[1]) };
+    })) : await page.evaluate(times => fx.SOURCES.map(definition => {
       const built = fx.build(fx.template.buildSourceShader(definition), fx.template.uniformNames(definition));
       if (built.error) return { id: definition.id, error: built.error };
       const values = fx.template.defaultParams(definition);
@@ -189,14 +227,32 @@ test('every source compiles, links and renders valid animated output', { skip: !
     }
     assert.deepEqual(problems, []);
   } finally {
-    await page.close();
+    await page?.close();
   }
 });
 
-test('legacy sources reproduce the original engine generators', { skip: !browserAvailable }, async () => {
-  const page = await glPage();
+test('legacy sources reproduce the original engine generators', { skip: !gpuAvailable }, async () => {
+  const page = NATIVE ? null : await glPage();
   try {
-    const result = await page.evaluate(({ legacy, times }) => {
+    const result = NATIVE ? await (async () => {
+      const index = { plasma: 1, grid: 2, rings: 3, noise: 4, solid: 5 };
+      const report = {};
+      for (const id of Object.keys(index)) {
+        let worst = 0;
+        for (const color of ['#ff6a38', '#3f9cd0']) {
+          for (const time of TIMES) {
+            const next = (await nativeSource(sourceDefinition(id), { color }, time)).pixels;
+            const before = await nativeLegacy(legacyShader, index[id], color, time);
+            for (let i = 0; i < next.length; i++) worst = Math.max(worst, Math.abs(next[i] - before[i]));
+          }
+        }
+        report[id] = worst;
+      }
+      const pixels = (await nativeSource(sourceDefinition('solid'), { color: '#12ab7f' }, 3)).pixels;
+      report.solidPixel = [...pixels.subarray(0, 4)];
+      report.solidUniform = pixelStats(pixels).uniform;
+      return report;
+    })() : await page.evaluate(({ legacy, times }) => {
       const old = fx.build(legacy, ['uImage', 'uSource', 'uTime', 'uColor', 'uFit', 'uAspect', 'uChannels', 'uIgnoreAlpha']);
       if (old.error) return { error: old.error };
       const index = { plasma: 1, grid: 2, rings: 3, noise: 4, solid: 5 };
@@ -225,7 +281,7 @@ test('legacy sources reproduce the original engine generators', { skip: !browser
     assert.deepEqual(result.solidPixel, [0x12, 0xab, 0x7f, 255]);
     assert.ok(result.solidUniform);
   } finally {
-    await page.close();
+    await page?.close();
   }
 });
 
@@ -245,7 +301,9 @@ test('text params normalize like the other param types', () => {
   assert.equal(TEXT_ANIMATOR.params.find(param => param.key === 'text').type, 'text');
 });
 
-test('Text Animator draws, aligns, animates and caches its layout', { skip: !browserAvailable }, async () => {
+// This case drives the JavaScript TextAnimator class itself; the native one is
+// checked the same way through the compositor in tests/engine-text.test.mjs.
+test('Text Animator draws, aligns, animates and caches its layout', { skip: NATIVE ? 'JavaScript class; the native one is tests/engine-text.test.mjs' : !browserAvailable }, async () => {
   const page = await browser.newPage();
   try {
     await page.goto(baseURL);

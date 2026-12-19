@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, renameSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MODULES = { link: 'prism_link', video: 'prism_video' };
+const MODULES = { link: 'prism_link', video: 'prism_video', 'engine-client': 'prism_engine_client', spec: 'prism_spec' };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(MODULES);
 const unknown = names.filter(name => !MODULES[name]);
 if (unknown.length) throw new Error(`Unknown native module: ${unknown.join(', ')} (expected ${Object.keys(MODULES).join(', ')})`);

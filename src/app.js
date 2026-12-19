@@ -485,7 +485,7 @@ function createControllers(){
       selectComposition:()=>{inspectorTab='composition';renderInspector();},
       setParam:controllerSetParam,
       adjust:(path,delta)=>{const target=resolvePath(project,path);if(!target)return;const min=target.param.min??0,max=target.param.max??1,current=Number(readOwner(target.scope,target.owner,target.key))||0;controllerSetParam(path,(Math.min(max,Math.max(min,current+delta))-min)/(max-min||1));},
-      setBus:(layerId,bus)=>{const layer=layerById(layerId);if(!layer)return;layer.crossfader=bus;changed();renderLayers();},
+      setBus:(layerId,bus)=>{const layer=layerById(layerId);if(!layer)return;layer.group=bus;changed();renderLayers();},
       dashboard:(scope,ownerId,index,value)=>{
         const owner=scope==='composition'?project:scope==='layer'?layerById(ownerId):findClip(ownerId)?.clip;
         const dial=owner?.dashboard?.[index];if(!dial)return;

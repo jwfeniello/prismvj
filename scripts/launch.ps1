@@ -12,6 +12,12 @@ $electronApp = Join-Path $projectDirectory 'node_modules\electron\dist\electron.
 $builtPage = Join-Path $projectDirectory 'dist\index.html'
 $packagedArchive = Join-Path $packagedDirectory 'resources\app.asar'
 $packagedPage = Join-Path $packagedDirectory 'resources\app\dist\index.html'
+# The Qt UI (docs/cpp-port-plan.md, stage 3): an installed folder with prism-ui
+# and prism-engine (cmake --install <build> --prefix release\prismvj-qt, or an
+# extracted PrismVJ-*-qt-preview zip). Used with PRISM_UI=qt, or when there is
+# no Electron build.
+$qtFolder = if ($env:PRISM_UI_PACKAGE) { $env:PRISM_UI_PACKAGE } else { Join-Path $projectDirectory 'release\prismvj-qt' }
+$qtApp = Join-Path $qtFolder 'prism-ui.exe'
 try {
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     # Keep the test build usable when the Windows drive is full. Data lives
@@ -36,14 +42,14 @@ try {
         # Two packaged versions sharing one Chromium profile can leave the
         # launcher looking successful while the operator sees the old window.
         $releaseRoot = Join-Path $projectDirectory 'release'
-        $existing = Get-CimInstance Win32_Process -Filter "Name = 'PrismVJ.exe' OR Name = 'PrismLive.exe'" -ErrorAction SilentlyContinue |
+        $existing = Get-CimInstance Win32_Process -Filter "Name = 'PrismVJ.exe' OR Name = 'PrismLive.exe' OR Name = 'prism-ui.exe'" -ErrorAction SilentlyContinue |
             Where-Object {
                 $_.ExecutablePath -and $_.CommandLine -and
-                $_.ExecutablePath.StartsWith($releaseRoot + '\', [StringComparison]::OrdinalIgnoreCase) -and
+                ($_.ExecutablePath.StartsWith($releaseRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($qtFolder + '\', [StringComparison]::OrdinalIgnoreCase)) -and
                 $_.CommandLine.IndexOf($profileDirectory, [StringComparison]::OrdinalIgnoreCase) -ge 0
             } | Select-Object -First 1
         if ($existing) {
-            if ($existing.ExecutablePath.StartsWith($packagedDirectory + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            if ($existing.ExecutablePath.StartsWith($packagedDirectory + '\', [StringComparison]::OrdinalIgnoreCase) -or $existing.Name -eq 'prism-ui.exe') {
                 throw 'PrismVJ is already running. Switch to its window, or close it before starting a fresh session.'
             }
             throw 'An older PrismVJ build is still running. Close all PrismVJ windows, then launch again to use the update.'
@@ -51,12 +57,20 @@ try {
     }
     $profileArgument = '--user-data-dir="' + $profileDirectory + '"'
     $diagnosticFile = Join-Path $diagnosticDirectory ('startup-' + [Guid]::NewGuid().ToString('N') + '.log')
-    if ((Test-Path -LiteralPath $packagedApp) -and ((Test-Path -LiteralPath $packagedArchive) -or (Test-Path -LiteralPath $packagedPage))) {
+    $electronBuilt = ((Test-Path -LiteralPath $packagedApp) -and ((Test-Path -LiteralPath $packagedArchive) -or (Test-Path -LiteralPath $packagedPage))) -or ((Test-Path -LiteralPath $electronApp) -and (Test-Path -LiteralPath $builtPage))
+    $useQt = $env:PRISM_UI -eq 'qt' -or (-not $electronBuilt -and (Test-Path -LiteralPath $qtApp))
+    if ($env:PRISM_UI -eq 'qt' -and -not (Test-Path -LiteralPath $qtApp)) { throw "PRISM_UI=qt, but $qtApp is missing. Install the Qt build there (cmake --install <build> --prefix release\prismvj-qt) or set PRISM_UI_PACKAGE." }
+    if ($useQt) {
+        $qtArguments = @('--profile', ('"' + $profileDirectory + '"'))
+        if ($automatedLaunch) { $qtArguments += '--headless' }
+        if ($env:PRISM_ENGINE_ADAPTER) { $qtArguments += @('--adapter', $env:PRISM_ENGINE_ADAPTER) }
+        $launched = Start-Process -FilePath $qtApp -ArgumentList $qtArguments -WorkingDirectory $qtFolder -WindowStyle $windowStyle -RedirectStandardError $diagnosticFile -PassThru
+    } elseif ((Test-Path -LiteralPath $packagedApp) -and ((Test-Path -LiteralPath $packagedArchive) -or (Test-Path -LiteralPath $packagedPage))) {
         $launched = Start-Process -FilePath $packagedApp -ArgumentList $profileArgument -WorkingDirectory (Split-Path -Parent $packagedApp) -WindowStyle $windowStyle -RedirectStandardError $diagnosticFile -PassThru
     } elseif ((Test-Path -LiteralPath $electronApp) -and (Test-Path -LiteralPath $builtPage)) {
         $launched = Start-Process -FilePath $electronApp -ArgumentList @(('"' + $projectDirectory + '"'), $profileArgument) -WorkingDirectory $projectDirectory -WindowStyle $windowStyle -RedirectStandardError $diagnosticFile -PassThru
     } else {
-        throw 'PrismVJ needs a complete build. In the project folder, run npm ci and npm run build.'
+        throw 'PrismVJ needs a complete build. In the project folder, run npm ci and npm run build (or install the Qt build into release\prismvj-qt).'
     }
     if ($launched.WaitForExit(2500) -and $launched.ExitCode -ne 0) {
         $detail = if (Test-Path -LiteralPath $diagnosticFile) { Get-Content -LiteralPath $diagnosticFile -Raw } else { '' }

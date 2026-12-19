@@ -2,7 +2,10 @@
 // can be unit-tested: messages in, messages out (docs/engine-protocol.md).
 #pragma once
 
+#include <functional>
+#include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -18,9 +21,19 @@ struct EngineInfo {
   bool testMode = false;
 };
 
+// Thrown by a handler to send a failed reply with this message.
+struct CommandError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+// Runs one command. The returned value is the reply's result (for requests
+// with an id); fire-and-forget commands ignore it.
+using Handler = std::function<json::Value(const json::Value& body)>;
+using Handlers = std::map<std::uint16_t, Handler>;
+
 class Session {
  public:
-  explicit Session(EngineInfo info) : info_(std::move(info)) {}
+  explicit Session(EngineInfo info, const Handlers* handlers = nullptr) : info_(std::move(info)), handlers_(handlers) {}
 
   // Handles one incoming message and returns the messages to send back.
   std::vector<protocol::Message> handle(const protocol::Message& message);
@@ -36,6 +49,7 @@ class Session {
   std::vector<protocol::Message> hello(const json::Value& body);
 
   EngineInfo info_;
+  const Handlers* handlers_;
   bool open_ = true, greeted_ = false;
   std::set<std::string> reported_;  // error keys already sent, like LiveEngine.onError
 };

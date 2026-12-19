@@ -17,6 +17,7 @@ test('every exported shader is a complete GLSL ES 3.00 program with unique ids',
     ...committed.sources.filter(entry => entry.kind === 'shader').map(entry => entry.fragment),
     ...committed.sources.filter(entry => entry.kind === 'isf').map(entry => entry.isf.program.fragment),
     committed.blends.fragment, committed.gpuVideo.fragment, committed.vertexShader,
+    ...['source', 'effect', 'transform', 'copy', 'channels', 'mask'].map(name => committed.compositor[name]),
   ];
   for (const program of programs) {
     assert.match(program, /^#version 300 es\n/);

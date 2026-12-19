@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, createClip, createLayer, validateProject, serializeProject, crossfadeGain, effectiveTriggerStyle, Transport, LIMITS } from '../src/model.js';
+import { load } from './impl.mjs';
+const { createProject, createClip, createLayer, validateProject, serializeProject, crossfadeGain, effectiveTriggerStyle, Transport, LIMITS } = await load('model.js');
 import { BLEND_IDS, TRANSITION_IDS } from '../src/blends.js';
 
 const close = (actual, expected, message = '') => assert.ok(Math.abs(actual - expected) < 1e-7, `${message}: expected ${expected}, got ${actual}`);
@@ -40,6 +41,18 @@ test('spatial transforms, dimensions, channels, description and blend choices ro
   for (const key of ['width', 'height', 'widthEnabled', 'heightEnabled', 'rotationX', 'rotationY', 'anchorZ', 'blend', 'transitionMode']) assert.equal(restored.layers[0][key], f.layer[key], key);
   assert.deepEqual(restored.layers[0].blendFavorites, f.layer.blendFavorites);
   for (const key of ['description', 'rotationX', 'rotationY', 'anchorX', 'triggerStyle', 'clipTarget', 'directionPin']) assert.equal(restored[key], f.project[key], key);
+});
+
+test('ISF transitions are kept as blend modes and clip transitions, and reach the mixer', () => {
+  const f = fixture();
+  Object.assign(f.layer, { blend: 'isf:wipe', transitionMode: 'isf:wipe', transition: 1 });
+  f.project.crossfaderBlend = 'isf:wipe';
+  const restored = validateProject(serializeProject(f.project));
+  assert.equal(restored.layers[0].blend, 'isf:wipe'); assert.equal(restored.layers[0].transitionMode, 'isf:wipe'); assert.equal(restored.crossfaderBlend, 'isf:wipe');
+  const transport = new Transport(restored), clips = restored.layers[0].clips[restored.decks[0].id];
+  transport.trigger(restored.layers[0].id, clips[0].id); transport.tick(0.1);
+  transport.trigger(restored.layers[0].id, clips[2].id);
+  assert.ok(transport.tick(0.25).some(frame => frame.transitionMode === 'isf:wipe' && frame.transitionIncoming));
 });
 
 test('optional spatial settings default safely and reject invalid dimensions and modes', () => {

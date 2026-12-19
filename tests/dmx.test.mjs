@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { load } from './impl.mjs';
+const {
   normalizeDmxConfig, sampleFixtures, createDmxSampler, fixtureSampleRect, dmxInputToValue, dmxValueToIndex,
   findChannelOverlaps, dmxUniverseRoutes, fixtureFootprint, artnetPortAddress, splitArtnetPortAddress, DMX_LIMITS,
-} from '../src/dmx.js';
+} = await load('dmx.js');
 
 // RGBA frame from a top-down colour function; flipY stores it bottom row first like WebGL readPixels.
 function image(width, height, color, flipY = true) {

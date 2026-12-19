@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, serializeProject, validateProject, Transport } from '../src/model.js';
-import { applyOSC } from '../src/controls.js';
+import { load } from './impl.mjs';
+const { createProject, serializeProject, validateProject, Transport } = await load('model.js');
+const { applyOSC } = await load('controls.js');
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `Expected ${expected}, got ${actual}`);
 function fixture() {

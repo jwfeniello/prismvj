@@ -1,10 +1,11 @@
 // Akai APC40 (first generation) and APC20 support against a simulated Web MIDI device.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchModel, introduction, identityDeviceId, IDENTITY_REQUEST, decode, ledFrame, ringSetup, MODELS, NOTE, CC, LED } from '../src/controllers/apc.js';
-import { ControllerManager } from '../src/controllers/manager.js';
 import { ShortcutManager } from '../src/ui/shortcuts.js';
 import { createProject, createLayer, createClip, Transport } from '../src/model.js';
+import { load } from './impl.mjs';
+const { matchModel, introduction, identityDeviceId, IDENTITY_REQUEST, decode, ledFrame, ringSetup, MODELS, NOTE, CC, LED } = await load('controllers/apc.js');
+const { ControllerManager } = await load('controllers/manager.js');
 
 function fakeAccess(names, { sysex = true } = {}) {
   const sent = new Map();
@@ -165,7 +166,15 @@ test('pads, the clip stop row, scene buttons and strips drive PrismVJ; banks scr
   manager.handle([0x91, NOTE.trackSelect, 127], name);
   assert.deepEqual(calls.at(-1), ['selectLayer', project.layers[1].id]);
   manager.handle([0x92, NOTE.arm, 127], name);
-  assert.deepEqual(calls.at(-1), ['setBus', project.layers[2].id, 'a']);
+  assert.deepEqual(calls.at(-1), ['setBus', project.layers[2].id, 'A']);
+  // The bus is layer.group, as the model stores it: the next press goes on to B, then off.
+  project.layers[2].group = 'A';
+  manager.handle([0x92, NOTE.arm, 127], name);
+  assert.deepEqual(calls.at(-1), ['setBus', project.layers[2].id, 'B']);
+  project.layers[2].group = 'B';
+  manager.handle([0x92, NOTE.arm, 127], name);
+  assert.deepEqual(calls.at(-1), ['setBus', project.layers[2].id, 'none']);
+  project.layers[2].group = 'none';
   // Shift + pad selects without triggering.
   manager.handle([0x90, NOTE.shift, 127], name);
   manager.handle([0x91, NOTE.pad, 127], name);

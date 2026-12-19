@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, createClip, validateProject, serializeProject, Transport, LIMITS } from '../src/model.js';
-import { columnCount, addDeck, removeDeck, renameDeck, moveDeck, addLayer, removeLayer, moveLayer,
-  setColumnCount, insertColumn, removeColumn, getSlot, findClipSlot, moveClip, copyClip, cutClip, pasteClip } from '../src/composition.js';
+import { load } from './impl.mjs';
+const { createProject, createClip, validateProject, serializeProject, Transport, LIMITS } = await load('model.js');
+const { columnCount, addDeck, removeDeck, renameDeck, moveDeck, addLayer, removeLayer, moveLayer,
+  setColumnCount, insertColumn, removeColumn, getSlot, findClipSlot, moveClip, copyClip, cutClip, pasteClip } = await load('composition.js');
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ~= ${expected}`);
 

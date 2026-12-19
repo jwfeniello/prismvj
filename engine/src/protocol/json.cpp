@@ -1,5 +1,7 @@
 #include "protocol/json.h"
 
+#include <optional>
+
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -236,6 +238,192 @@ std::string serialize(const Value& value) {
   std::string out;
   write(out, value);
   return out;
+}
+
+namespace {
+bool setAt(const Value& node, std::vector<std::string_view>& segments, std::size_t index, Value& value, Value& out) {
+  if (index == segments.size()) { out = std::move(value); return true; }
+  const std::string_view segment = segments[index];
+  const bool last = index + 1 == segments.size();
+  if (node.isObject()) {
+    Object copy = node.asObject();
+    const auto found = copy.find(segment);
+    if (found == copy.end() && !last) return false;
+    Value child;
+    if (!setAt(found != copy.end() ? found->second : Value(), segments, index + 1, value, child)) return false;
+    copy[std::string(segment)] = std::move(child);
+    out = Value(std::move(copy));
+    return true;
+  }
+  if (node.isArray()) {
+    Array copy = node.asArray();
+    std::size_t at = copy.size();
+    for (std::size_t i = 0; i < copy.size(); ++i) {
+      const Value* id = copy[i].find("id");
+      if (id && id->isString() && id->asString() == segment) { at = i; break; }
+    }
+    if (at == copy.size()) {
+      std::size_t number = 0;
+      bool digits = !segment.empty();
+      for (const char c : segment) { if (c < '0' || c > '9') { digits = false; break; } number = number * 10 + static_cast<std::size_t>(c - '0'); }
+      if (!digits || number >= copy.size()) return false;
+      at = number;
+    }
+    Value child;
+    if (!setAt(copy[at], segments, index + 1, value, child)) return false;
+    copy[at] = std::move(child);
+    out = Value(std::move(copy));
+    return true;
+  }
+  return false;
+}
+}  // namespace
+
+bool withPath(const Value& root, std::string_view path, Value value, Value& out) {
+  std::vector<std::string_view> segments;
+  std::size_t start = 0;
+  while (start <= path.size()) {
+    const std::size_t end = path.find('/', start);
+    const std::string_view segment = path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+    if (segment.empty()) return false;
+    segments.push_back(segment);
+    if (end == std::string_view::npos) break;
+    start = end + 1;
+  }
+  if (segments.empty()) return false;
+  return setAt(root, segments, 0, value, out);
+}
+
+namespace {
+std::vector<std::string_view> splitPath(std::string_view path) {
+  std::vector<std::string_view> segments;
+  std::size_t start = 0;
+  while (start <= path.size()) {
+    const std::size_t end = path.find('/', start);
+    const std::string_view segment = path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+    if (segment.empty()) return {};
+    segments.push_back(segment);
+    if (end == std::string_view::npos) break;
+    start = end + 1;
+  }
+  return segments;
+}
+
+// The element an array segment names: by "id", else by index.
+std::optional<std::size_t> elementIndex(const Array& array, std::string_view segment) {
+  for (std::size_t i = 0; i < array.size(); ++i) {
+    const Value* id = array[i].find("id");
+    if (id && id->isString() && id->asString() == segment) return i;
+  }
+  if (segment.empty()) return std::nullopt;
+  std::size_t number = 0;
+  for (const char c : segment) {
+    if (c < '0' || c > '9') return std::nullopt;
+    number = number * 10 + static_cast<std::size_t>(c - '0');
+    if (number > array.size()) return std::nullopt;
+  }
+  return number < array.size() ? std::optional<std::size_t>(number) : std::nullopt;
+}
+
+// Replaces the node at segments[index..] with what `change` makes of it,
+// copying only the containers on the way.
+template <typename Change>
+bool modifyAt(const Value& node, const std::vector<std::string_view>& segments, std::size_t index, const Change& change, Value& out) {
+  if (index == segments.size()) return change(node, out);
+  const std::string_view segment = segments[index];
+  if (node.isObject()) {
+    const auto found = node.asObject().find(segment);
+    if (found == node.asObject().end()) return false;
+    Value child;
+    if (!modifyAt(found->second, segments, index + 1, change, child)) return false;
+    Object copy = node.asObject();
+    copy[std::string(segment)] = std::move(child);
+    out = Value(std::move(copy));
+    return true;
+  }
+  if (node.isArray()) {
+    const auto at = elementIndex(node.asArray(), segment);
+    if (!at) return false;
+    Value child;
+    if (!modifyAt(node.asArray()[*at], segments, index + 1, change, child)) return false;
+    Array copy = node.asArray();
+    copy[*at] = std::move(child);
+    out = Value(std::move(copy));
+    return true;
+  }
+  return false;
+}
+
+std::optional<std::size_t> indexField(const Value& op) {
+  const Value* index = op.find("index");
+  if (!index || !index->isNumber()) return std::nullopt;
+  const double n = index->asNumber();
+  if (!(n >= 0) || n > 1e15 || n != static_cast<double>(static_cast<std::size_t>(n))) return std::nullopt;
+  return static_cast<std::size_t>(n);
+}
+}  // namespace
+
+bool applyPatch(const Value& root, const Value& op, Value& out) {
+  if (!op.isObject()) return false;
+  const Value* kind = op.find("op");
+  const Value* path = op.find("path");
+  if (!kind || !kind->isString() || !path || !path->isString()) return false;
+  const std::string& name = kind->asString();
+  const Value* value = op.find("value");
+  if (name == "set") return value && withPath(root, path->asString(), *value, out);
+  std::vector<std::string_view> segments = splitPath(path->asString());
+  if (segments.empty()) return false;
+  if (name == "insert") {
+    if (!value) return false;
+    const Value* given = op.find("index");
+    const auto index = indexField(op);
+    if (given && !given->isNull() && !index) return false;
+    return modifyAt(root, segments, 0, [&](const Value& target, Value& replaced) {
+      if (!target.isArray()) return false;
+      Array copy = target.asArray();
+      const std::size_t at = index ? std::min(*index, copy.size()) : copy.size();
+      copy.insert(copy.begin() + static_cast<std::ptrdiff_t>(at), *value);
+      replaced = Value(std::move(copy));
+      return true;
+    }, out);
+  }
+  const std::string_view last = segments.back();
+  segments.pop_back();
+  if (name == "remove") {
+    return modifyAt(root, segments, 0, [&](const Value& target, Value& replaced) {
+      if (target.isObject()) {
+        const auto found = target.asObject().find(last);
+        if (found == target.asObject().end()) return false;
+        Object copy = target.asObject();
+        copy.erase(std::string(last));
+        replaced = Value(std::move(copy));
+        return true;
+      }
+      if (!target.isArray()) return false;
+      const auto at = elementIndex(target.asArray(), last);
+      if (!at) return false;
+      Array copy = target.asArray();
+      copy.erase(copy.begin() + static_cast<std::ptrdiff_t>(*at));
+      replaced = Value(std::move(copy));
+      return true;
+    }, out);
+  }
+  if (name == "move") {
+    const auto index = indexField(op);
+    if (!index) return false;
+    return modifyAt(root, segments, 0, [&](const Value& target, Value& replaced) {
+      if (!target.isArray()) return false;
+      const auto from = elementIndex(target.asArray(), last);
+      if (!from) return false;
+      Array copy = target.asArray();
+      Value moving = std::move(copy[*from]);
+      copy.erase(copy.begin() + static_cast<std::ptrdiff_t>(*from));
+      copy.insert(copy.begin() + static_cast<std::ptrdiff_t>(std::min(*index, copy.size())), std::move(moving));
+      replaced = Value(std::move(copy));
+      return true;
+    }, out);
+  }
+  return false;
 }
 
 }  // namespace prism::json

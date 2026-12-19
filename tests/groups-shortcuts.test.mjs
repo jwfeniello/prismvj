@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, createGroup, validateProject, serializeProject, Transport, LIMITS } from '../src/model.js';
-import { createGroupForLayer, setLayerGroup, ungroup, duplicateLayer, clearLayerClips, removeLayer, pruneGroups } from '../src/composition.js';
+import { load } from './impl.mjs';
+const { createProject, createGroup, validateProject, serializeProject, Transport, LIMITS } = await load('model.js');
+const { createGroupForLayer, setLayerGroup, ungroup, duplicateLayer, clearLayerClips, removeLayer, pruneGroups } = await load('composition.js');
 import { ShortcutManager, describeInput } from '../src/ui/shortcuts.js';
 
 const contiguous = (project, groupId) => {

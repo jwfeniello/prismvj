@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, serializeProject, validateProject } from '../src/model.js';
-import { assignDashboard, moveDashboard, syncDashboard } from '../src/dashboard.js';
+import { load } from './impl.mjs';
+const { createProject, serializeProject, validateProject } = await load('model.js');
+const { assignDashboard, moveDashboard, syncDashboard } = await load('dashboard.js');
 
 test('dashboard dials control clip, layer, and composition parameters and survive save', () => {
   const project=createProject(),layer=project.layers[0],clip=layer.clips[project.selectedDeckId][0];

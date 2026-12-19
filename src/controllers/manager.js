@@ -4,7 +4,7 @@
 // clip bank. Manual MIDI shortcuts still take priority (see shortcuts.js).
 import { matchModel, decode, ledFrame, ringSetup, introduction, identityDeviceId, IDENTITY_REQUEST, COLUMNS, ROWS, STRIPS } from './apc.js';
 
-const BUS_ORDER = ['none', 'a', 'b'];
+const BUS_ORDER = ['none', 'A', 'B'];
 
 export class ControllerManager {
   // ctx: { getProject, clipsOf(layer), layerState(layerId), selection() -> { layerId, clipId },
@@ -151,7 +151,7 @@ export class ControllerManager {
       case 'trackSelect': { const layer = this.stripLayer(event.strip); if (layer && event.pressed) actions.selectLayer(layer.id); return; }
       case 'activator': { const layer = this.stripLayer(event.strip); if (layer && event.pressed) actions.setParam(`layer/${layer.id}/bypass`, layer.bypass ? 0 : 1); return; }
       case 'solo': { const layer = this.stripLayer(event.strip); if (layer && event.pressed) actions.setParam(`layer/${layer.id}/solo`, layer.solo ? 0 : 1); return; }
-      case 'arm': { const layer = this.stripLayer(event.strip); if (layer && event.pressed) actions.setBus(layer.id, BUS_ORDER[(BUS_ORDER.indexOf(layer.crossfader || 'none') + 1) % BUS_ORDER.length]); return; }
+      case 'arm': { const layer = this.stripLayer(event.strip); if (layer && event.pressed) actions.setBus(layer.id, BUS_ORDER[(BUS_ORDER.indexOf(layer.group || 'none') + 1) % BUS_ORDER.length]); return; }
       case 'fader': { const layer = this.stripLayer(event.strip); if (layer) actions.setParam(`layer/${layer.id}/opacity`, event.value); return; }
       case 'master': actions.setParam('composition/masterOpacity', event.value); return;
       case 'crossfader': actions.setParam('composition/crossfader', event.value); return;
@@ -221,7 +221,7 @@ export class ControllerManager {
     }
     for (let strip = 0; strip < STRIPS; strip++) {
       const layer = this.stripLayer(strip);
-      strips.push(layer ? { exists: true, active: !layer.bypass, selected: layer.id === selection.layerId, solo: !!layer.solo, bus: layer.crossfader || 'none' } : { exists: false });
+      strips.push(layer ? { exists: true, active: !layer.bypass, selected: layer.id === selection.layerId, solo: !!layer.solo, bus: (layer.group || 'none').toLowerCase() } : { exists: false });
     }
     const dials = owner => Array.from({ length: 8 }, (_, index) => Number(owner?.dashboard?.[index]?.value) || 0);
     const deviceOwner = device.deviceLayer ? project.layers.find(layer => layer.id === selection.layerId) : this.ctx.findClip?.(selection.clipId);

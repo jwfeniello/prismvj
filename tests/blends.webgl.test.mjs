@@ -6,14 +6,22 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { BLEND_MODES, BLEND_IDS, TRANSITION_IDS, normalizeBlend } from '../src/blends.js';
 import { sourceFile } from './src-server.mjs';
+import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const gpuOptions = { skip: !existsSync(chrome), timeout: 60000 };
-let browser, server, baseURL;
+// PRISM_TEST_ENGINE=native: the page drives the native engine through
+// tests/native-engine-shim.js (served as /engine.js) and tests/native-bridge.mjs.
+const gpuOptions = { skip: !existsSync(chrome) || (NATIVE && !nativeBinary() && 'native engine not built'), timeout: 60000 };
+let browser, server, baseURL, bridge = null;
 before(async () => {
   if (!existsSync(chrome)) return;
   const files = new Map(await Promise.all(['engine.js', 'blends.js', 'gif-playback.js'].map(async name => [`/${name}`, await readFile(new URL(`../src/${name}`, import.meta.url))])));
-  server = createServer((request, response) => {
+  if (NATIVE) {
+    bridge = await startNativeBridge();
+    files.set('/engine.js', await readFile(new URL('./native-engine-shim.js', import.meta.url)));
+  }
+  server = createServer(async (request, response) => {
+    if (bridge && await bridge.handle(request, response)) return;
     const source = sourceFile(request.url);
     if (source) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }
     response.setHeader('Content-Type', files.has(request.url) ? 'text/javascript' : 'text/html');
@@ -23,7 +31,7 @@ before(async () => {
   baseURL = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 });
-after(async () => { await browser?.close(); if (server) await new Promise(resolve => server.close(resolve)); });
+after(async () => { await browser?.close(); if (server) await new Promise(resolve => server.close(resolve)); await bridge?.stop(); });
 
 async function setup() {
   const page = await browser.newPage();

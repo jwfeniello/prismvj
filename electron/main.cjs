@@ -16,6 +16,11 @@ const { createHapConverter } = require('./hap-converter.cjs');
 const { DmxSender, DmxReceiver } = require('./dmx-network.cjs');
 const abletonLink = require('./link.cjs');
 const { ProLink } = require('./prolink.cjs');
+const { parseOSC, encodeOSC } = require('./osc.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
+// Native engine process (docs/cpp-port-plan.md, stage 1). Off unless
+// PRISM_ENGINE=native; the renderer's JavaScript engine still draws everything.
+let engineHost = null;
 // Pro DJ Link (CDJ/DJM network): one client at a time, state streamed at 20 Hz.
 let prolink = null, prolinkTimer = null;
 function stopProLink() { clearInterval(prolinkTimer); prolinkTimer = null; prolink?.stop(); prolink = null; }
@@ -122,6 +127,24 @@ function notify(channel, value) {
 async function log(message) {
   try { await fs.appendFile(path.join(app.getPath('userData'), 'prism.log'), `${new Date().toISOString()} ${String(message).slice(0, 4000)}\n`); }
   catch { /* A log write failure must not interrupt live output. */ }
+}
+
+// Part of the startup preflight: a requested engine that is missing or does
+// not answer the handshake stops startup the same silent way a missing build does.
+async function startNativeEngine() {
+  if (process.env.PRISM_ENGINE !== 'native') return;
+  const binary = resolveEngineBinary();
+  if (!binary) {
+    throw new Error(`PRISM_ENGINE=native, but the engine binary is missing${process.env.PRISM_ENGINE_PATH ? `: ${process.env.PRISM_ENGINE_PATH}` : ''}. Build engine/ or unset PRISM_ENGINE.`);
+  }
+  engineHost = new EngineHost({ binary, client: 'electron-main', app: app.getVersion(), shaderCache: path.join(app.getPath('userData'), 'shader-cache') });
+  engineHost.on('log', text => log(`Engine: ${text.trim()}`));
+  engineHost.on('exit', ({ code, signal, expected }) => { if (!expected) log(`Engine exited unexpectedly (code ${code}, signal ${signal}); restarting.`); });
+  engineHost.on('restarted', info => { log(`Engine restarted (${info.engine}, ${info.backend || 'no backend'}).`); notify('prism:engine-state', { state: 'running', restarted: true }); });
+  engineHost.on('gave-up', () => { log('Engine crashed repeatedly; it stays stopped.'); notify('prism:engine-state', { state: 'crashed' }); });
+  engineHost.on('connection-error', error => log(`Engine connection error: ${error.message}`));
+  const info = await engineHost.start();
+  await log(`Engine ready: ${info.engine} protocol ${info.protocol}, pid ${engineHost.child.pid}, backend ${info.backend || 'none'}${info.adapter ? `, ${info.adapter}` : ''}.`);
 }
 
 async function atomicWrite(destination, data) {
@@ -551,69 +574,6 @@ function snapshotBuffer(data) {
   return buffer;
 }
 
-// OSC types intentionally supported by the initial contract: i, f, s, T, F, N.
-// Reject malformed padding, nonfinite floats, unsupported types and scheduled bundles.
-function parseOSC(buffer, depth = 0) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 8 || buffer.length > 65507 || depth > 4) throw new Error('Invalid OSC packet.');
-  let cursor = 0;
-  const readString = () => {
-    const end = buffer.indexOf(0, cursor);
-    if (end < cursor || end - cursor > 4096) throw new Error('Invalid OSC string.');
-    const value = buffer.toString('utf8', cursor, end);
-    const next = (end + 4) & ~3;
-    if (next > buffer.length || buffer.subarray(end, next).some(byte => byte !== 0)) throw new Error('Invalid OSC padding.');
-    cursor = next; return value;
-  };
-  const address = readString();
-  if (address === '#bundle') {
-    if (cursor + 8 > buffer.length || buffer.readBigUInt64BE(cursor) > 1n) throw new Error('Scheduled OSC bundles are not supported.');
-    cursor += 8;
-    const messages = [];
-    while (cursor < buffer.length) {
-      if (cursor + 4 > buffer.length) throw new Error('Truncated OSC bundle.');
-      const length = buffer.readUInt32BE(cursor); cursor += 4;
-      if (!length || cursor + length > buffer.length) throw new Error('Invalid OSC bundle element.');
-      messages.push(...parseOSC(buffer.subarray(cursor, cursor + length), depth + 1)); cursor += length;
-      if (messages.length > 64) throw new Error('OSC bundle exceeds 64 messages.');
-    }
-    return messages;
-  }
-  if (!/^\/[a-zA-Z0-9_\/-]{1,255}$/.test(address)) throw new Error('Invalid OSC address.');
-  const tags = readString();
-  if (!/^,[ifsTFN]{0,32}$/.test(tags)) throw new Error('Unsupported OSC argument types.');
-  const args = [];
-  for (const tag of tags.slice(1)) {
-    if (tag === 's') { args.push(readString()); continue; }
-    if (tag === 'T' || tag === 'F' || tag === 'N') { args.push(tag === 'N' ? null : tag === 'T'); continue; }
-    if (cursor + 4 > buffer.length) throw new Error('Truncated OSC argument.');
-    const value = tag === 'i' ? buffer.readInt32BE(cursor) : buffer.readFloatBE(cursor);
-    if (!Number.isFinite(value)) throw new Error('OSC values must be finite.');
-    args.push(value); cursor += 4;
-  }
-  if (cursor !== buffer.length) throw new Error('Unexpected OSC payload.');
-  return [{ address, args }];
-}
-
-function oscString(value) {
-  const bytes = Buffer.from(`${value}\0`, 'utf8');
-  return Buffer.concat([bytes, Buffer.alloc((4 - bytes.length % 4) % 4)]);
-}
-
-function encodeOSC(address, args) {
-  if (typeof address !== 'string' || !/^\/[\x21-\x7e]{0,254}$/.test(address)) throw new Error('Invalid OSC address.');
-  if (!Array.isArray(args) || args.length > 16) throw new Error('Invalid OSC arguments.');
-  let tags = ',';
-  const payload = args.map(arg => {
-    if (typeof arg === 'boolean') { tags += arg ? 'T' : 'F'; return Buffer.alloc(0); }
-    if (typeof arg === 'string') { tags += 's'; return oscString(arg.slice(0, 1024)); }
-    if (typeof arg !== 'number' || !Number.isFinite(arg)) throw new Error('OSC values must be finite numbers, strings or booleans.');
-    const buffer = Buffer.alloc(4);
-    if (Number.isInteger(arg) && Math.abs(arg) < 2 ** 31) { tags += 'i'; buffer.writeInt32BE(arg); } else { tags += 'f'; buffer.writeFloatBE(arg); }
-    return buffer;
-  });
-  return Buffer.concat([oscString(address), oscString(tags), ...payload]);
-}
-
 // OSC output (manual p. 196): sends state changes to a controller or another app.
 async function sendOSC(host, port, messages) {
   if (typeof host !== 'string' || !/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid OSC output host or port.');
@@ -1009,6 +969,7 @@ app.whenReady().then(async () => {
       .then(sources => callback({ video: sources.find(source => source.id === captureSourceId) || sources.find(source => source.id.startsWith('screen:')) || sources[0] }))
       .catch(() => callback({}));
   });
+  await startNativeEngine();
   setupIPC();
   await createEditor();
 }).catch(async error => {
@@ -1017,6 +978,8 @@ app.whenReady().then(async () => {
   console.error(`PrismVJ could not start: ${error.message}`);
   await fs.mkdir(app.getPath('userData'), { recursive: true }).catch(() => {});
   await log(`Startup failed: ${error.message}`);
+  // app.exit skips before-quit, so stop an engine that already started.
+  await engineHost?.stop().catch(() => {});
   app.exit(1);
 });
 
@@ -1034,6 +997,7 @@ app.on('before-quit', event => {
     abletonLink.stop();
     stopProLink();
     oscOutSocket?.close();
+    await engineHost?.stop();
     await saveQueue;
     for (const record of recordings.values()) {
       record.finishing = true;

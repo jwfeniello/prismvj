@@ -5,15 +5,25 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { sourceFile } from './src-server.mjs';
+import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const options = { skip: !existsSync(chrome), timeout: 60000 };
-let browser, server, baseURL;
+// PRISM_TEST_ENGINE=native: the page drives the native engine through
+// tests/native-engine-shim.js (served as /engine.js) and tests/native-bridge.mjs.
+const options = { skip: !existsSync(chrome) || (NATIVE && !nativeBinary() && 'native engine not built'), timeout: 60000 };
+let browser, server, baseURL, bridge = null, shim = null;
 
 before(async () => {
   if (!existsSync(chrome)) return;
-  server = createServer((request, response) => {
+  if (NATIVE) {
+    bridge = await startNativeBridge();
+    shim = await readFile(new URL('./native-engine-shim.js', import.meta.url));
+  }
+  server = createServer(async (request, response) => {
+    if (bridge && await bridge.handle(request, response)) return;
+    if (shim && request.url === '/engine.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(shim); return; }
     const source = sourceFile(request.url);
     if (source) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }
     response.setHeader('Content-Type', 'text/html');
@@ -23,7 +33,7 @@ before(async () => {
   baseURL = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 });
-after(async () => { await browser?.close(); if (server) await new Promise(resolve => server.close(resolve)); });
+after(async () => { await browser?.close(); if (server) await new Promise(resolve => server.close(resolve)); await bridge?.stop(); });
 
 async function page() {
   const tab = await browser.newPage();

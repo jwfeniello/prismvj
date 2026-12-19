@@ -1,14 +1,34 @@
 // Unit tests for the protocol framing, the JSON reader/writer and the session
 // state machine. Plain asserts for now; doctest arrives with vcpkg.
+#include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <thread>
+
+#include "core/engine.h"
 #include "ipc/session.h"
+#include "logic/apc_manager.h"
+#include "output/dmx_input.h"
+#include "output/dmx_sender.h"
+#include "platform/clock.h"
+#include "platform/shared_memory.h"
+#include "platform/fair_mutex.h"
 #include "protocol/frame.h"
 #include "protocol/json.h"
+#include "status/frame_ring.h"
+#include "status/status_block.h"
+#include "status/status_layout.h"
+#ifdef PRISM_HAS_GPU
+#include "output/display_windows.h"
+#endif
 
 using namespace prism;
 
@@ -125,6 +145,345 @@ TEST(session_requests_and_unimplemented_commands) {
   production.handle(msg(protocol::Command::Hello, R"({"protocol":0})"));
   const auto refused = body(production.handle(msg(protocol::Command::TestGpuError, R"({"id":1})"))[0]);
   CHECK(!refused.find("ok")->asBool());
+}
+
+std::string uniqueName(const char* prefix) {
+  return std::string(prefix) + "-" + std::to_string(static_cast<long long>(platform::now() * 1e6));
+}
+
+TEST(status_block_round_trip_and_layout) {
+  const std::string name = uniqueName("prismvj-status-test");
+  status::StatusWriter writer(name);
+  const auto reader = platform::SharedMemory::open(name, status::kBlockSize);
+  std::vector<std::uint8_t> copy(status::kBlockSize);
+  CHECK(status::readConsistent(reader.data(), copy.data()));
+  CHECK(status::get<std::uint32_t>(copy.data(), status::offset::magic) == status::kMagic);
+  CHECK(std::memcmp(copy.data(), "PRSM", 4) == 0);
+  CHECK(status::get<std::uint64_t>(copy.data(), status::offset::sequence) == 0);
+
+  status::Frame frame;
+  frame.time = 12.5;
+  frame.frame = 7;
+  frame.fps = 60;
+  frame.voices = 3;
+  frame.tail = R"({"ok":true})";
+  writer.write(frame);
+  CHECK(status::readConsistent(reader.data(), copy.data()));
+  CHECK(status::get<std::uint64_t>(copy.data(), status::offset::sequence) == 2);
+  CHECK(status::get<double>(copy.data(), status::offset::time) == 12.5);
+  CHECK(status::get<std::uint64_t>(copy.data(), status::offset::frame) == 7);
+  CHECK(status::get<float>(copy.data(), status::offset::fps) == 60.0f);
+  CHECK(status::get<std::uint32_t>(copy.data(), status::offset::voices) == 3);
+  const auto at = status::get<std::uint32_t>(copy.data(), status::offset::tailOffset);
+  const auto length = status::get<std::uint32_t>(copy.data(), status::offset::tailLength);
+  CHECK(std::string(reinterpret_cast<const char*>(copy.data() + at), length) == R"({"ok":true})");
+
+  // Meters and spectra sit before the tail, which moves behind them.
+  frame.meters = {{0.5f, 0.25f, 0.1f, 0.05f}, {1, 0, 0, 0}};
+  frame.spectra.resize(1);
+  frame.spectra[0][63] = 0.75f;
+  writer.write(frame);
+  CHECK(status::readConsistent(reader.data(), copy.data()));
+  CHECK(status::get<std::uint32_t>(copy.data(), status::offset::meters) == 2 && status::get<std::uint32_t>(copy.data(), status::offset::spectra) == 1);
+  CHECK(status::get<float>(copy.data(), status::meterAt(0) + 4) == 0.25f && status::get<float>(copy.data(), status::meterAt(1)) == 1.0f);
+  CHECK(status::get<float>(copy.data(), status::spectrumAt(2, 0) + 63 * 4) == 0.75f);
+  const auto behind = status::get<std::uint32_t>(copy.data(), status::offset::tailOffset);
+  CHECK(behind == at + 2 * 16 + 256 && std::string(reinterpret_cast<const char*>(copy.data() + behind), length) == R"({"ok":true})");
+  frame.meters.clear();
+  frame.spectra.clear();
+
+  frame.tail.assign(status::kBlockSize, 'x');
+  writer.write(frame);
+  CHECK(status::readConsistent(reader.data(), copy.data()));
+  const auto overflowLength = status::get<std::uint32_t>(copy.data(), status::offset::tailLength);
+  CHECK(std::string(reinterpret_cast<const char*>(copy.data() + at), overflowLength).find("too long") != std::string::npos);
+  // The name is taken while the writer lives.
+  CHECK(throws([&] { status::StatusWriter again(name); }));
+}
+
+TEST(status_reads_are_never_torn) {
+  const std::string name = uniqueName("prismvj-status-race");
+  status::StatusWriter writer(name);
+  const auto reader = platform::SharedMemory::open(name, status::kBlockSize);
+  std::atomic<bool> done{false};
+  std::thread writing([&] {
+    status::Frame frame;
+    for (std::uint64_t i = 1; i <= 20000; ++i) {
+      frame.frame = i;
+      frame.time = static_cast<double>(i);  // readers check time == frame
+      frame.tail = "{\"n\":" + std::to_string(i) + "}";
+      writer.write(frame);
+    }
+    done = true;
+  });
+  std::vector<std::uint8_t> copy(status::kBlockSize);
+  int consistent = 0, torn = 0;
+  while (!done) {
+    if (!status::readConsistent(reader.data(), copy.data())) continue;
+    ++consistent;
+    const auto frameNumber = status::get<std::uint64_t>(copy.data(), status::offset::frame);
+    const auto at = status::get<std::uint32_t>(copy.data(), status::offset::tailOffset);
+    const auto length = status::get<std::uint32_t>(copy.data(), status::offset::tailLength);
+    const std::string tail(reinterpret_cast<const char*>(copy.data() + at), length);
+    if (status::get<double>(copy.data(), status::offset::time) != static_cast<double>(frameNumber)) ++torn;
+    else if (frameNumber && tail != "{\"n\":" + std::to_string(frameNumber) + "}") ++torn;
+  }
+  writing.join();
+  CHECK(consistent > 0);
+  CHECK(torn == 0);
+}
+
+TEST(engine_test_render_advances_frames_and_publishes_status) {
+  const std::string name = uniqueName("prismvj-engine-test");
+  core::Options options;
+  options.testMode = true;
+  options.statusName = name;
+  core::Engine engine(options);
+  ipc::Session session(engine.info(PRISM_ENGINE_VERSION), &engine.handlers());
+  session.handle(msg(protocol::Command::Hello, R"({"protocol":0})"));
+  const auto first = body(session.handle(msg(protocol::Command::TestRender, R"({"id":1,"now":10})"))[0]);
+  CHECK(first.find("ok")->asBool() && first.find("result")->find("frame")->asNumber() == 1);
+  const auto second = body(session.handle(msg(protocol::Command::TestRender, R"({"id":2,"now":10.5})"))[0]);
+  CHECK(second.find("result")->find("frame")->asNumber() == 2);
+  const auto reader = platform::SharedMemory::open(name, status::kBlockSize);
+  std::vector<std::uint8_t> copy(status::kBlockSize);
+  CHECK(status::readConsistent(reader.data(), copy.data()));
+  CHECK(status::get<std::uint64_t>(copy.data(), status::offset::frame) == 2);
+  CHECK(status::get<double>(copy.data(), status::offset::time) == 10.5);
+  CHECK(status::get<float>(copy.data(), status::offset::fps) == 2.0f);
+}
+
+TEST(frame_ring_returns_the_newest_complete_frame) {
+  const std::string name = uniqueName("prismvj-ring-test");
+  ring::FrameRing writer(name, 16);
+  auto reader = platform::SharedMemory::open(name, ring::regionSize(16));
+  std::vector<std::uint8_t> out(16 * 4);
+  ring::Snapshot snapshot;
+  CHECK(!ring::readNewest(reader.data(), out.data(), out.size(), snapshot));  // empty ring
+  for (std::uint64_t frame = 1; frame <= 6; ++frame) {  // wraps the four slots
+    std::vector<std::uint8_t> pixels(2 * 2 * 4, static_cast<std::uint8_t>(frame));
+    CHECK(writer.write(pixels.data(), 2, 2, 0.5 * static_cast<double>(frame), frame) == static_cast<int>((frame - 1) % 4));
+  }
+  CHECK(ring::readNewest(reader.data(), out.data(), out.size(), snapshot));
+  CHECK(snapshot.frame == 6 && snapshot.width == 2 && snapshot.height == 2 && snapshot.stamp == 3.0 && snapshot.slot == 1);
+  CHECK(out[0] == 6 && out[15] == 6);
+  std::vector<std::uint8_t> tooLarge(5 * 4 * 4);
+  CHECK(writer.write(tooLarge.data(), 5, 4, 0, 7) == -1);
+}
+
+TEST(frame_ring_reads_are_never_torn) {
+  const std::string name = uniqueName("prismvj-ring-race");
+  constexpr std::uint32_t W = 64, H = 64;
+  ring::FrameRing writer(name, W * H);
+  auto reader = platform::SharedMemory::open(name, ring::regionSize(W * H));
+  std::atomic<bool> done{false};
+  std::thread writing([&] {
+    std::vector<std::uint8_t> pixels(W * H * 4);
+    for (std::uint64_t frame = 1; frame <= 5000; ++frame) {
+      std::fill(pixels.begin(), pixels.end(), static_cast<std::uint8_t>(frame));
+      writer.write(pixels.data(), W, H, static_cast<double>(frame), frame);
+    }
+    done = true;
+  });
+  std::vector<std::uint8_t> out(W * H * 4);
+  int reads = 0, torn = 0;
+  std::uint64_t last = 0;
+  while (!done) {
+    ring::Snapshot snapshot;
+    if (!ring::readNewest(reader.data(), out.data(), out.size(), snapshot)) continue;
+    ++reads;
+    const auto expected = static_cast<std::uint8_t>(snapshot.frame);
+    for (const auto byte : out) if (byte != expected) { ++torn; break; }
+    if (snapshot.stamp != static_cast<double>(snapshot.frame) || snapshot.frame < last) ++torn;
+    last = snapshot.frame;
+  }
+  writing.join();
+  CHECK(reads > 0);
+  CHECK(torn == 0);
+}
+
+TEST(json_with_path_copies_only_the_path) {
+  const json::Value root = json::parse(R"({"layers":[{"id":"l1","opacity":1,"effects":[{"id":"e1","params":{"amount":0.2}}]},{"id":"l2","opacity":1}],"bpm":120})");
+  json::Value out;
+  CHECK(json::withPath(root, "layers/l1/effects/e1/params/amount", 0.7, out));
+  CHECK(out.find("layers")->asArray()[0].find("effects")->asArray()[0].find("params")->find("amount")->asNumber() == 0.7);
+  CHECK(root.find("layers")->asArray()[0].find("effects")->asArray()[0].find("params")->find("amount")->asNumber() == 0.2);  // unchanged
+  // The untouched layer is shared, not copied.
+  CHECK(&out.find("layers")->asArray()[1].asObject() == &root.find("layers")->asArray()[1].asObject());
+  CHECK(json::withPath(root, "layers/1/opacity", 0.5, out) && out.find("layers")->asArray()[1].find("opacity")->asNumber() == 0.5);
+  CHECK(json::withPath(root, "layers/l2/blend", "add", out) && out.find("layers")->asArray()[1].find("blend")->asString() == "add");
+  CHECK(!json::withPath(root, "layers/l9/opacity", 0.5, out));
+  CHECK(!json::withPath(root, "missing/x", 1, out));
+  CHECK(!json::withPath(root, "bpm/x", 1, out));
+  CHECK(!json::withPath(root, "layers//opacity", 1, out));
+}
+
+// The APC manager runs without JavaScript: a plain C++ host sees host mode,
+// actions and LED updates.
+TEST(apc_manager_host_mode_actions_and_leds) {
+  struct Host : logic::ApcHost {
+    json::Value state = json::parse(R"({"layers":[{"id":"bottom"},{"id":"top"}],"columns":8,"decks":[{"id":"d1"}],"selectedDeckId":"d1"})");
+    std::vector<std::pair<int, std::vector<double>>> sent;
+    std::vector<std::string> actions;
+    bool refuseSysex = false;
+    const json::Value& project() override { return state; }
+    json::Value clipsOf(const json::Value& layer) override {
+      return layer.find("id")->asString() == "top" ? json::parse(R"([{"id":"c1"},null])") : json::parse("[]");
+    }
+    json::Value layerState(const std::string& id) override { return id == "top" ? json::parse(R"({"clipId":"c1"})") : json::Value(); }
+    json::Value selection() override { return json::parse(R"({"layerId":"top","clipId":null})"); }
+    json::Value findClip(const json::Value&) override { return json::Value(); }
+    bool recording() override { return false; }
+    bool isEnabled(const std::string&) override { return true; }
+    void action(const std::string& name, json::Array args) override { actions.push_back(name + " " + json::serialize(args)); }
+    bool send(int output, const std::vector<double>& message) override {
+      if (refuseSysex && message[0] == 0xf0) return false;
+      sent.push_back({output, message});
+      return true;
+    }
+    std::string nowText() override { return "1"; }
+  } host;
+  logic::ApcManager manager(host);
+  manager.scan({{1, "Akai APC40", "in", true, true}}, {{2, "Akai APC40", "out", true, true}});
+  CHECK(host.sent.size() == 18);  // identity request, introduction, 16 ring styles
+  CHECK(host.sent[1].second == (std::vector<double>{0xf0, 0x47, 0x7f, 0x73, 0x60, 0x00, 0x04, 0x41, 0x08, 0x02, 0x01, 0xf7}));
+  CHECK(manager.status().asArray()[0].find("hostMode")->asBool());
+  // The identity reply carries the device id; the introduction is sent again with it.
+  CHECK(manager.handle({0xf0, 0x7e, 0x00, 0x06, 0x02, 0x47, 0x73, 0x00, 0x19, 0x00, 0x01, 0x00, 0x01, 0x05, 0x00, 0xf7}, "Akai APC40"));
+  CHECK(host.sent[18].second[2] == 5);
+  // Top grid row = top layer; column 1 holds c1, column 2 is empty and clears the layer.
+  CHECK(manager.handle({0x90, 0x35, 127}, "Akai APC40"));
+  CHECK(manager.handle({0x91, 0x35, 127}, "Akai APC40"));
+  CHECK(manager.handle({0x80, 0x35, 0}, "Akai APC40"));
+  CHECK(host.actions.size() == 3);
+  CHECK(host.actions[0] == R"(clip ["top","c1",true,"apc:Akai APC40:pad:0:0:1"])");
+  CHECK(host.actions[1] == R"(clearLayer ["top"])");
+  CHECK(host.actions[2] == R"(clip ["top","c1",false,"apc:Akai APC40:pad:0:0:1"])");
+  CHECK(!manager.handle({0x90, 0x20, 127}, "Akai APC40"));
+  CHECK(!manager.handle({0x90, 0x35, 127}, "Nothing"));
+  // The playing clip lights green; a second sync sends nothing new.
+  const std::size_t before = host.sent.size();
+  manager.sync();
+  const auto playing = std::find_if(host.sent.begin() + before, host.sent.end(), [](const auto& s) { return s.second[0] == 0x90 && s.second[1] == 0x35; });
+  CHECK(playing != host.sent.end() && playing->second[2] == 1);
+  const std::size_t afterFirst = host.sent.size();
+  manager.sync();
+  CHECK(host.sent.size() == afterFirst);
+  // A port that refuses SysEx leaves the controller out of host mode.
+  Host blocked;
+  blocked.refuseSysex = true;
+  logic::ApcManager other(blocked);
+  other.scan({{1, "Akai APC20", "in", true, true}}, {{2, "Akai APC20", "out", true, true}});
+  CHECK(!other.status().asArray()[0].find("hostMode")->asBool());
+}
+
+// DMX input on a real socket: frames from the engine's own sender arrive once
+// per change, and stopping clears the merge state.
+TEST(dmx_receiver_gets_frames_from_the_sender_over_loopback) {
+  std::mutex lock;
+  std::vector<output::DmxInput::Dmx> frames;
+  output::DmxReceiver receiver(json::parse(R"({"port":0,"bindAddress":"127.0.0.1","universes":[3]})"),
+                               {[&](const output::DmxInput::Dmx& dmx) { std::lock_guard<std::mutex> guard(lock); frames.push_back(dmx); }, nullptr, nullptr});
+  receiver.start();
+  CHECK(receiver.active() && receiver.boundPort() > 0);
+  output::DmxSender::Options options;
+  options.host = "127.0.0.1";
+  options.port = receiver.boundPort();
+  options.rate = 200;
+  output::DmxSender sender(options);
+  sender.start();
+  const std::uint8_t first[4] = {1, 2, 3, 4}, second[4] = {9, 8, 7, 6};
+  auto waitFor = [&](std::size_t count) {
+    for (int i = 0; i < 200; ++i) { { std::lock_guard<std::mutex> guard(lock); if (frames.size() >= count) return true; } std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+    return false;
+  };
+  sender.send(3, first, 4);
+  sender.send(5, first, 4);  // filtered out
+  CHECK(waitFor(1));
+  sender.send(3, second, 4);
+  CHECK(waitFor(2));
+  sender.stop();
+  receiver.stop();
+  std::lock_guard<std::mutex> guard(lock);
+  CHECK(frames.size() == 2);
+  CHECK(frames[0].universe == 3 && frames[0].length == 4 && frames[0].data[0] == 1 && frames[0].data[3] == 4 && frames[0].source == "127.0.0.1");
+  CHECK(frames[1].data[0] == 9 && frames[1].data[4] == 0);
+  const auto stats = receiver.stats();
+  CHECK(stats.emitted == 2 && stats.ignored >= 1 && stats.rejected == 0);
+  CHECK(throws([] { output::DmxInput(json::parse(R"({"protocol":"sacn","universes":[0]})")); }));
+}
+
+TEST(json_apply_patch_operations) {
+  const json::Value root = json::parse(R"({"layers":[{"id":"a","opacity":1},{"id":"b","opacity":1},{"id":"c"}],"bpm":120,"meta":{"x":1}})");
+  auto ids = [](const json::Value& v) { std::string out; for (const auto& l : v.find("layers")->asArray()) out += l.find("id")->asString(); return out; };
+  json::Value out;
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"set","path":"layers/b/opacity","value":0.5})"), out));
+  CHECK(out.find("layers")->asArray()[1].find("opacity")->asNumber() == 0.5);
+  CHECK(root.find("layers")->asArray()[1].find("opacity")->asNumber() == 1);  // the input is unchanged
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"insert","path":"layers","index":1,"value":{"id":"n"}})"), out) && ids(out) == "anbc");
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"insert","path":"layers","value":{"id":"n"}})"), out) && ids(out) == "abcn");
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"insert","path":"layers","index":99,"value":{"id":"n"}})"), out) && ids(out) == "abcn");
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"remove","path":"layers/b"})"), out) && ids(out) == "ac");
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"remove","path":"meta/x"})"), out) && out.find("meta")->asObject().empty());
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"move","path":"layers/c","index":0})"), out) && ids(out) == "cab");
+  CHECK(json::applyPatch(root, json::parse(R"({"op":"move","path":"layers/a","index":2})"), out) && ids(out) == "bca");
+  // Nothing at the path, wrong container or malformed operations.
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"remove","path":"layers/zz"})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"insert","path":"bpm","value":1})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"move","path":"layers/a"})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"move","path":"layers/a","index":-1})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"insert","path":"layers","index":"x","value":1})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"frobnicate","path":"layers"})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"set","path":"layers//opacity","value":1})"), out));
+  CHECK(!json::applyPatch(root, json::parse(R"({"op":"remove","path":""})"), out));
+}
+
+TEST(shared_memory_refuses_unsafe_names) {
+  CHECK(throws([] { platform::SharedMemory::create("bad/name", 64); }));
+  CHECK(throws([] { platform::SharedMemory::create("", 64); }));
+  CHECK(throws([] { platform::SharedMemory::open("prismvj-does-not-exist-anywhere", 64); }));
+}
+
+#ifdef PRISM_HAS_GPU
+// Where outputs go (OutputWindows and prism:output-window-place).
+TEST(output_windows_go_to_their_display) {
+  using output::placeWindow;
+  output::Display laptop, wall;
+  laptop.id = "laptop"; laptop.width = 1920; laptop.height = 1080; laptop.primary = true;
+  wall.id = "wall"; wall.x = 1920; wall.y = -100; wall.width = 3840; wall.height = 2160;
+  output::WindowRequest request{"s", "Output", "wall", 1920, 1080};
+  // Over the chosen display, whatever the screen's size.
+  auto place = placeWindow(request, {laptop, wall}, false);
+  CHECK(place.fullscreen && !place.hidden && place.x == 1920 && place.y == -100 && place.width == 3840 && place.height == 2160);
+  // Never over the only display: a window with the screen's shape, inside it.
+  request.displayId = "laptop";
+  place = placeWindow(request, {laptop}, true);
+  CHECK(!place.fullscreen && !place.hidden && place.width == 1536 && place.height == 864 && place.x == 192 && place.y == 108);
+  // A display never seen: a window on the primary one. One that went away: hidden.
+  request.displayId = "wall";
+  place = placeWindow(request, {laptop}, false);
+  CHECK(!place.fullscreen && !place.hidden && place.x >= 0 && place.x + place.width <= 1920);
+  CHECK(placeWindow(request, {laptop}, true).hidden);
+  // Small screens keep their size; nothing breaks without any display.
+  request.width = 400;
+  request.height = 200;
+  place = placeWindow(request, {}, false);
+  CHECK(place.width == 400 && place.height == 200);
+}
+#endif
+
+// A loop that takes the lock again at once does not keep others out.
+TEST(fair_mutex_serves_waiters_in_order) {
+  platform::FairMutex mutex;
+  std::atomic<bool> stop{false}, held{false};
+  std::thread loop([&] { while (!stop) { std::lock_guard lock(mutex); held = true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); } });
+  while (!held) std::this_thread::yield();
+  const auto started = std::chrono::steady_clock::now();
+  for (int i = 0; i < 10; ++i) std::lock_guard lock(mutex);
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+  stop = true;
+  loop.join();
+  CHECK(seconds < 1);  // one turn of the loop each, 20 ms at the most with a coarse timer
 }
 
 int main() {

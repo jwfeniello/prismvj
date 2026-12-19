@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, validateProject, serializeProject } from '../src/model.js';
-import { visibleSlot, setPersistent } from '../src/persistent-clips.js';
-import { moveClip, copyClip, pasteClip, insertColumn } from '../src/composition.js';
+import { load } from './impl.mjs';
+const { createProject, validateProject, serializeProject } = await load('model.js');
+const { visibleSlot, setPersistent } = await load('persistent-clips.js');
+const { moveClip, copyClip, pasteClip, insertColumn } = await load('composition.js');
 import { applyOSC } from '../src/controls.js';
 
 test('persistent clip covers a deck slot without deleting its original clip', () => {

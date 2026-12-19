@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { homographyFromPoints, quadHomography, applyHomography, invertHomography, multiplyMat3, evaluateWarp, createWarpEvaluator, triangulate, triangleArea, polygonArea, pointInPolygon, isSimplePolygon,
-  buildSliceMesh, meshScreenPositions, sliceSignature, rectToPolygon, inputPoint, snapValue, snapRect, flattenPath, sliceOutputOutline, solveLinear } from '../src/output/geometry.js';
-import { createSlice, createPolygonSlice, identityWarpPoints, shapePoints } from '../src/output/output-model.js';
+import { load } from './impl.mjs';
+const { homographyFromPoints, quadHomography, applyHomography, invertHomography, multiplyMat3, evaluateWarp, createWarpEvaluator, triangulate, triangleArea, polygonArea, pointInPolygon, isSimplePolygon,
+  buildSliceMesh, meshScreenPositions, sliceSignature, rectToPolygon, inputPoint, snapValue, snapRect, flattenPath, sliceOutputOutline, solveLinear } = await load('output/geometry.js');
+const { createSlice, createPolygonSlice, identityWarpPoints, shapePoints } = await load('output/output-model.js');
 
 const near = (a, b, eps = 1e-6, message = '') => assert.ok(Math.abs(a - b) < eps, `${message} expected ${b}, got ${a}`);
 const corners = [{ x: 10, y: 20 }, { x: 300, y: 5 }, { x: 280, y: 260 }, { x: 30, y: 200 }];

@@ -25,6 +25,12 @@ class PipeServer {
   bool accept();
   // Reads up to `size` bytes; returns 0 when the client has gone.
   std::size_t read(std::uint8_t* data, std::size_t size);
+  // Like read, but wake() from any thread makes it return early with got = 0
+  // (bytes that had already arrived are still returned). False when the
+  // client has gone.
+  bool readOrWake(std::uint8_t* data, std::size_t size, std::size_t& got);
+  // Thread-safe: interrupts a readOrWake (or makes the next one return at once).
+  void wake();
   // Writes everything; returns false when the client has gone.
   bool write(const std::uint8_t* data, std::size_t size);
   // Ends the current client connection; accept() may be called again.
@@ -33,9 +39,11 @@ class PipeServer {
  private:
   std::string name_, address_;
 #ifdef _WIN32
-  void* pipe_ = nullptr;  // HANDLE
+  void* pipe_ = nullptr;  // HANDLE, overlapped
+  void* readEvent_ = nullptr, *writeEvent_ = nullptr, *wakeEvent_ = nullptr;
 #else
   int listener_ = -1, client_ = -1;
+  int wake_[2] = {-1, -1};  // self-pipe
 #endif
 };
 

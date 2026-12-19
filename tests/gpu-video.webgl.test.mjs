@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chromium } from '@playwright/test';
 import converterModule from '../electron/media-converter.cjs';
 import { sourceFile } from './src-server.mjs';
+import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 import { encode, referenceFrames, readMovie, composeAlphaMovies, dxvHighQualityFrame, writeDxvMovie } from './gpu-video-fixtures.mjs';
 import { decodeHapFrame } from '../src/gpu-video/hap.js';
 import { frameAt } from '../src/gpu-video/mov.js';
@@ -17,7 +18,18 @@ import { frameAt } from '../src/gpu-video/mov.js';
 const { discoverExecutable } = converterModule;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const ffmpeg = await discoverExecutable('ffmpeg').catch(() => null);
-const available = existsSync(chrome) && !!ffmpeg;
+const available = existsSync(chrome) && !!ffmpeg && (!NATIVE || !!nativeBinary());
+// PRISM_TEST_ENGINE=native: the page drives the native engine through
+// tests/native-engine-shim.js and tests/native-bridge.mjs, which maps the
+// served /media/*.mov URLs to the generated files. Cases about WebGL itself
+// (missing texture extensions, GL texture objects) or the JavaScript player's
+// prefetch queue do not apply to the native engine.
+const WEBGL_ONLY = {
+  'without S3TC the clip plays the converted copy instead': 'a WebGL fallback; Direct3D 11 always samples BC textures',
+  'removing a GPU clip releases its textures, frames and decoder requests': 'checks WebGL texture objects',
+};
+const gpuTest = (title, extra = {}) => ({ ...extra, skip: extra.skip || (NATIVE && WEBGL_ONLY[title]) });
+let bridge = null, shim = null;
 const WIDTH = 128, HEIGHT = 72, FPS = 10;
 // Resolume's bundled DXV3 DXT5 clip, when installed, checks real premultiplied footage.
 const resolumeDxt5 = 'C:/Program Files/Resolume Arena/media/Shop74/BattleWeapon_Tank_09.mov';
@@ -47,8 +59,18 @@ before(async () => {
   for (const name of ['hap', 'hap_alpha', 'hap_q', 'hap_q_chunks', 'hap_raw', 'hap_q_alpha', 'hap_alpha_only', 'dxv_dxt1', 'dxv_YCG6', 'dxv_YG10']) media.set(`/media/${name}.mov`, await readFile(file(name)));
   if (existsSync(resolumeDxt5)) media.set('/media/resolume_dxt5.mov', await readFile(resolumeDxt5));
   for (const name of ['hap', 'hap_alpha', 'hap_q', 'dxv_dxt1']) references[name] = await referenceFrames(ffmpeg, file(name), WIDTH, HEIGHT);
+  if (NATIVE) {
+    shim = await readFile(new URL('./native-engine-shim.js', import.meta.url));
+    bridge = await startNativeBridge({ resolve: url => {
+      const name = /^\/media\/([\w-]+)\.mov/.exec(url || '')?.[1];
+      if (name === 'resolume_dxt5') return resolumeDxt5;
+      return name && media.has(`/media/${name}.mov`) ? file(name) : null;
+    } });
+  }
   media.set('/media/converted.webm', await readFile(new URL('./engine-fixture.webm', import.meta.url)));
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
+    if (bridge && await bridge.handle(request, response)) return;
+    if (shim && request.url === '/engine.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(shim); return; }
     const [pathname, query = ''] = request.url.split('?');
     const source = sourceFile(pathname);
     if (source) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }
@@ -93,6 +115,7 @@ async function planarFrames(file, alpha) {
 after(async () => {
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  await bridge?.stop();
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
@@ -153,7 +176,7 @@ function compare(actual, expected, { premultiply = false, alphaOnly = false, inc
   return { mean: total / count, worst };
 }
 
-test('HAP frames decode to their DXT/BC texture data regardless of chunking or compression', { skip: !available }, async () => {
+test('HAP frames decode to their DXT/BC texture data regardless of chunking or compression', gpuTest("HAP frames decode to their DXT/BC texture data regardless of chunking or compression", { skip: !available }), async () => {
   const plain = await readMovie(path.join(directory, 'hap_q.mov')), chunked = await readMovie(path.join(directory, 'hap_q_chunks.mov'));
   assert.equal(plain.movie.fourcc, 'HapY');
   assert.equal(plain.movie.count, 12);
@@ -178,7 +201,7 @@ test('HAP frames decode to their DXT/BC texture data regardless of chunking or c
   assert.deepEqual(decodeHapFrame(qAlpha.frames[0], WIDTH, HEIGHT).map(texture => texture.format), ['ycocg', 'bc4']);
 });
 
-test('Hap, Hap Alpha and Hap Q play forward on the GPU with FFmpeg-matching pixels', { skip: !available, timeout: 120000 }, async () => {
+test('Hap, Hap Alpha and Hap Q play forward on the GPU with FFmpeg-matching pixels', gpuTest("Hap, Hap Alpha and Hap Q play forward on the GPU with FFmpeg-matching pixels", { skip: !available, timeout: 120000 }), async () => {
   const page = await setup();
   try {
     for (const name of ['hap', 'hap_alpha', 'hap_q']) {
@@ -206,7 +229,7 @@ test('Hap, Hap Alpha and Hap Q play forward on the GPU with FFmpeg-matching pixe
   } finally { await page.close(); }
 });
 
-test('reverse playback and scrubbing choose frames from the transport and prefetch backwards', { skip: !available, timeout: 120000 }, async () => {
+test('reverse playback and scrubbing choose frames from the transport and prefetch backwards', gpuTest("reverse playback and scrubbing choose frames from the transport and prefetch backwards", { skip: !available, timeout: 120000 }), async () => {
   const page = await setup();
   try {
     // No prepare(): the render loop opens the movie and syncs it once ready.
@@ -233,7 +256,7 @@ test('reverse playback and scrubbing choose frames from the transport and prefet
   } finally { await page.close(); }
 });
 
-test('Hap Q Alpha and Hap Alpha-Only combine RGTC alpha planes, with or without RGTC support', { skip: !available, timeout: 120000 }, async () => {
+test('Hap Q Alpha and Hap Alpha-Only combine RGTC alpha planes, with or without RGTC support', gpuTest("Hap Q Alpha and Hap Alpha-Only combine RGTC alpha planes, with or without RGTC support", { skip: !available, timeout: 120000 }), async () => {
   for (const rgtc of [true, false]) {
     const page = await setup();
     try {
@@ -260,7 +283,7 @@ test('Hap Q Alpha and Hap Alpha-Only combine RGTC alpha planes, with or without 
   }
 });
 
-test('DXV DXT1 and high quality YCoCg (with and without alpha) play on the GPU', { skip: !available, timeout: 120000 }, async () => {
+test('DXV DXT1 and high quality YCoCg (with and without alpha) play on the GPU', gpuTest("DXV DXT1 and high quality YCoCg (with and without alpha) play on the GPU", { skip: !available, timeout: 120000 }), async () => {
   for (const rgtc of [true, false]) {
     const page = await setup();
     try {
@@ -287,7 +310,7 @@ test('DXV DXT1 and high quality YCoCg (with and without alpha) play on the GPU',
   }
 });
 
-test("Resolume's own DXV3 DXT5 footage matches FFmpeg after un-premultiplying", { skip: !available || !existsSync(resolumeDxt5), timeout: 120000 }, async () => {
+test("Resolume's own DXV3 DXT5 footage matches FFmpeg after un-premultiplying", gpuTest("Resolume's own DXV3 DXT5 footage matches FFmpeg after un-premultiplying", { skip: !available || !existsSync(resolumeDxt5), timeout: 120000 }), async () => {
   const { movie } = await readMovie(resolumeDxt5);
   const frames = [3, 45];
   const reference = await referenceFrames(ffmpeg, resolumeDxt5, movie.width, movie.height);
@@ -304,7 +327,7 @@ test("Resolume's own DXV3 DXT5 footage matches FFmpeg after un-premultiplying", 
   } finally { await page.close(); }
 });
 
-test('without S3TC the clip plays the converted copy instead', { skip: !available, timeout: 60000 }, async () => {
+test('without S3TC the clip plays the converted copy instead', gpuTest("without S3TC the clip plays the converted copy instead", { skip: !available, timeout: 60000 }), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -319,7 +342,7 @@ test('without S3TC the clip plays the converted copy instead', { skip: !availabl
   } finally { await page.close(); }
 });
 
-test('removing a GPU clip releases its textures, frames and decoder requests', { skip: !available, timeout: 60000 }, async () => {
+test('removing a GPU clip releases its textures, frames and decoder requests', gpuTest("removing a GPU clip releases its textures, frames and decoder requests", { skip: !available, timeout: 60000 }), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {

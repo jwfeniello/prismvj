@@ -4,7 +4,9 @@ import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { parseISF, parseSizeExpression, evaluateSize, isfKind } from '../src/fx/isf.js';
+import { load } from './impl.mjs';
+
+const { parseISF, parseSizeExpression, evaluateSize, isfKind } = await load('fx/isf.js');
 
 const { scanISFFolder } = createRequire(import.meta.url)('../electron/isf-library.cjs');
 const isf = (header, body = 'void main() { gl_FragColor = vec4(1.0); }') => `/*${typeof header === 'string' ? header : JSON.stringify(header)}*/\n${body}`;

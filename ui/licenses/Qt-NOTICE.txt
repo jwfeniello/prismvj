@@ -1,0 +1,10 @@
+PrismVJ's Qt UI (prism-ui) uses the Qt framework (https://www.qt.io), version 6,
+from The Qt Company and its contributors. The Qt libraries in this folder
+(Qt6*.dll and the plugins) are used under the GNU General Public License,
+version 3, the license PrismVJ itself is under (see PrismVJ-LICENSE.txt).
+
+Qt's source code, including the exact release these libraries were built from,
+is available at https://download.qt.io/official_releases/qt/ and
+https://code.qt.io/. The libraries are unmodified.
+
+Qt is a registered trademark of The Qt Company Ltd.

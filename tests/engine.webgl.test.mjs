@@ -6,16 +6,40 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { GifPlayback } from '../src/gif-playback.js';
 import { sourceFile } from './src-server.mjs';
+import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
 let browser;
 let server;
 let baseURL;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browserAvailable = existsSync(chrome);
+// PRISM_TEST_ENGINE=native: the page drives the native engine through
+// tests/native-engine-shim.js (served as /engine.js) and tests/native-bridge.mjs.
+// Milestone 1B accepts the compositing cases and 1D the GIF cases; video and
+// audio cases wait for FFmpeg decoding (1D) and native audio (1E).
+const COMPOSITING = new Set([
+  'GPU layers compose bottom to top with opacity, blend modes and blackout',
+  'GPU transition weights, effect order, transforms, crossfader and solo are visible',
+  'image texture orientation, aspect fit and removal release resources',
+  'context restoration rebuilds the compositor and resumes output',
+  'clip, layer and composition effects run before their transforms',
+  'fit modes and linked AV levels produce exact output pixels',
+  'image masks use red or transparency, invert, bypass and follow three-scope render order',
+  'XYZ surface rotation projects perspective and local pixel anchors at every scope',
+  'native metadata, width/height fit and explicit dimensions obey scope and effect order',
+  'RGB channel switches and detected image alpha change rendered pixels',
+  'layer size overrides keep different-sized transition clips aligned without changing effect order',
+  // 1D: animated GIFs.
+  'GIF composition follows transport timing, pause, seeks, reverse, retrigger and transparent disposal',
+  'routed GIF voices display independent frames and release decoder resources',
+]);
+const gpu = title => ({ skip: !browserAvailable || (NATIVE && (!nativeBinary() ? 'native engine not built' : !COMPOSITING.has(title) && 'needs native video, audio or GIF (milestones 1D/1E)')) });
+let bridge = null;
 
 before(async () => {
   if (!browserAvailable) return;
-  const engineSource = await readFile(new URL('../src/engine.js', import.meta.url));
+  if (NATIVE) bridge = await startNativeBridge();
+  const engineSource = await readFile(new URL(NATIVE ? './native-engine-shim.js' : '../src/engine.js', import.meta.url));
   const blendSource = await readFile(new URL('../src/blends.js', import.meta.url));
   const gifSource = await readFile(new URL('../src/gif-playback.js', import.meta.url));
   const modelSource = await readFile(new URL('../src/model.js', import.meta.url));
@@ -24,7 +48,9 @@ before(async () => {
     ['/fixture.webm', await readFile(new URL('./engine-fixture.webm', import.meta.url))],
     ['/alpha-fixture.webm', await readFile(new URL('./engine-alpha-fixture.webm', import.meta.url))],
   ]);
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
+    if (bridge && await bridge.handle(request, response)) return;
+    if (NATIVE && request.url === '/engine.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(engineSource); return; }
     const source = sourceFile(request.url);
     if (source) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }
     const videoFixture = videoFixtures.get(request.url);
@@ -50,6 +76,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  await bridge?.stop();
 });
 
 async function setup() {
@@ -98,7 +125,7 @@ async function setup() {
   return page;
 }
 
-test('GPU layers compose bottom to top with opacity, blend modes and blackout', { skip: !browserAvailable }, async () => {
+test('GPU layers compose bottom to top with opacity, blend modes and blackout', gpu('GPU layers compose bottom to top with opacity, blend modes and blackout'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(() => {
@@ -136,7 +163,7 @@ test('GPU layers compose bottom to top with opacity, blend modes and blackout', 
   } finally { await page.close(); }
 });
 
-test('GPU transition weights, effect order, transforms, crossfader and solo are visible', { skip: !browserAvailable }, async () => {
+test('GPU transition weights, effect order, transforms, crossfader and solo are visible', gpu('GPU transition weights, effect order, transforms, crossfader and solo are visible'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(() => {
@@ -178,7 +205,7 @@ test('GPU transition weights, effect order, transforms, crossfader and solo are 
   } finally { await page.close(); }
 });
 
-test('image texture orientation, aspect fit and removal release resources', { skip: !browserAvailable }, async () => {
+test('image texture orientation, aspect fit and removal release resources', gpu('image texture orientation, aspect fit and removal release resources'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -203,7 +230,7 @@ test('image texture orientation, aspect fit and removal release resources', { sk
   } finally { await page.close(); }
 });
 
-test('audio plays naturally, follows pause and seek, and recording includes the mix', { skip: !browserAvailable }, async () => {
+test('audio plays naturally, follows pause and seek, and recording includes the mix', gpu('audio plays naturally, follows pause and seek, and recording includes the mix'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -252,7 +279,7 @@ test('audio plays naturally, follows pause and seek, and recording includes the 
   } finally { await page.close(); }
 });
 
-test('context restoration rebuilds the compositor and resumes output', { skip: !browserAvailable }, async () => {
+test('context restoration rebuilds the compositor and resumes output', gpu('context restoration rebuilds the compositor and resumes output'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -274,7 +301,7 @@ test('context restoration rebuilds the compositor and resumes output', { skip: !
   } finally { await page.close(); }
 });
 
-test('real decoded video advances without repeated seeks and remains visible when paused', { skip: !browserAvailable }, async () => {
+test('real decoded video advances without repeated seeks and remains visible when paused', gpu('real decoded video advances without repeated seeks and remains visible when paused'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -317,7 +344,7 @@ test('real decoded video advances without repeated seeks and remains visible whe
   } finally { await page.close(); }
 });
 
-test('known opaque video avoids repeated full-frame transparency scans', { skip: !browserAvailable }, async () => {
+test('known opaque video avoids repeated full-frame transparency scans', gpu('known opaque video avoids repeated full-frame transparency scans'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -341,7 +368,7 @@ test('known opaque video avoids repeated full-frame transparency scans', { skip:
   } finally { await page.close(); }
 });
 
-test('invalid media reports a single useful error across repeated render attempts', { skip: !browserAvailable }, async () => {
+test('invalid media reports a single useful error across repeated render attempts', gpu('invalid media reports a single useful error across repeated render attempts'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -358,7 +385,7 @@ test('invalid media reports a single useful error across repeated render attempt
   } finally { await page.close(); }
 });
 
-test('clip, layer and composition effects run before their transforms', { skip: !browserAvailable }, async () => {
+test('clip, layer and composition effects run before their transforms', gpu('clip, layer and composition effects run before their transforms'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(() => {
@@ -389,7 +416,7 @@ test('clip, layer and composition effects run before their transforms', { skip: 
   } finally { await page.close(); }
 });
 
-test('clip, layer and master pan route actual audio with measured stereo peak and RMS', { skip: !browserAvailable }, async () => {
+test('clip, layer and master pan route actual audio with measured stereo peak and RMS', gpu('clip, layer and master pan route actual audio with measured stereo peak and RMS'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -425,7 +452,7 @@ test('clip, layer and master pan route actual audio with measured stereo peak an
   } finally { await page.close(); }
 });
 
-test('idle decoder cache evicts least recently used media and preserves live playback', { skip: !browserAvailable }, async () => {
+test('idle decoder cache evicts least recently used media and preserves live playback', gpu('idle decoder cache evicts least recently used media and preserves live playback'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -449,7 +476,7 @@ test('idle decoder cache evicts least recently used media and preserves live pla
   } finally { await page.close(); }
 });
 
-test('separate audio defines the video clock, component toggles and linked AV levels reach output', { skip: !browserAvailable }, async () => {
+test('separate audio defines the video clock, component toggles and linked AV levels reach output', gpu('separate audio defines the video clock, component toggles and linked AV levels reach output'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -525,7 +552,7 @@ test('separate audio defines the video clock, component toggles and linked AV le
   } finally { await page.close(); }
 });
 
-test('fit modes and linked AV levels produce exact output pixels', { skip: !browserAvailable }, async () => {
+test('fit modes and linked AV levels produce exact output pixels', gpu('fit modes and linked AV levels produce exact output pixels'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -556,7 +583,7 @@ test('fit modes and linked AV levels produce exact output pixels', { skip: !brow
   } finally { await page.close(); }
 });
 
-test('image masks use red or transparency, invert, bypass and follow three-scope render order', { skip: !browserAvailable }, async () => {
+test('image masks use red or transparency, invert, bypass and follow three-scope render order', gpu('image masks use red or transparency, invert, bypass and follow three-scope render order'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -624,7 +651,7 @@ test('image masks use red or transparency, invert, bypass and follow three-scope
   } finally { await page.close(); }
 });
 
-test('paired tracks keep running through multiple full loops and restore embedded audio on detach', { skip: !browserAvailable }, async () => {
+test('paired tracks keep running through multiple full loops and restore embedded audio on detach', gpu('paired tracks keep running through multiple full loops and restore embedded audio on detach'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -663,7 +690,7 @@ test('paired tracks keep running through multiple full loops and restore embedde
   } finally { await page.close(); }
 });
 
-test('generators and still images can carry audio and release both tracks on deletion', { skip: !browserAvailable }, async () => {
+test('generators and still images can carry audio and release both tracks on deletion', gpu('generators and still images can carry audio and release both tracks on deletion'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -700,7 +727,7 @@ test('generators and still images can carry audio and release both tracks on del
   } finally { await page.close(); }
 });
 
-test('XYZ surface rotation projects perspective and local pixel anchors at every scope', { skip: !browserAvailable }, async () => {
+test('XYZ surface rotation projects perspective and local pixel anchors at every scope', gpu('XYZ surface rotation projects perspective and local pixel anchors at every scope'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(() => {
@@ -743,7 +770,7 @@ test('XYZ surface rotation projects perspective and local pixel anchors at every
   } finally { await page.close(); }
 });
 
-test('native metadata, width/height fit and explicit dimensions obey scope and effect order', { skip: !browserAvailable }, async () => {
+test('native metadata, width/height fit and explicit dimensions obey scope and effect order', gpu('native metadata, width/height fit and explicit dimensions obey scope and effect order'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -789,7 +816,7 @@ test('native metadata, width/height fit and explicit dimensions obey scope and e
   } finally { await page.close(); }
 });
 
-test('RGB channel switches and detected image alpha change rendered pixels', { skip: !browserAvailable }, async () => {
+test('RGB channel switches and detected image alpha change rendered pixels', gpu('RGB channel switches and detected image alpha change rendered pixels'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -815,7 +842,7 @@ test('RGB channel switches and detected image alpha change rendered pixels', { s
   } finally { await page.close(); }
 });
 
-test('transparent video preserves native alpha metadata and composites decoded animation exactly once', { skip: !browserAvailable }, async () => {
+test('transparent video preserves native alpha metadata and composites decoded animation exactly once', gpu('transparent video preserves native alpha metadata and composites decoded animation exactly once'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -882,7 +909,7 @@ test('transparent video preserves native alpha metadata and composites decoded a
   } finally { await page.close(); }
 });
 
-test('routed instances of one paired clip have independent decoders, clocks and cache lifetime', { skip: !browserAvailable }, async () => {
+test('routed instances of one paired clip have independent decoders, clocks and cache lifetime', gpu('routed instances of one paired clip have independent decoders, clocks and cache lifetime'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -917,7 +944,7 @@ test('routed instances of one paired clip have independent decoders, clocks and 
   } finally { await page.close(); }
 });
 
-test('layer size overrides keep different-sized transition clips aligned without changing effect order', { skip: !browserAvailable }, async () => {
+test('layer size overrides keep different-sized transition clips aligned without changing effect order', gpu('layer size overrides keep different-sized transition clips aligned without changing effect order'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(() => {
@@ -952,7 +979,7 @@ test('layer size overrides keep different-sized transition clips aligned without
   } finally { await page.close(); }
 });
 
-test('GIF composition follows transport timing, pause, seeks, reverse, retrigger and transparent disposal', { skip: !browserAvailable }, async () => {
+test('GIF composition follows transport timing, pause, seeks, reverse, retrigger and transparent disposal', gpu('GIF composition follows transport timing, pause, seeks, reverse, retrigger and transparent disposal'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
@@ -1005,7 +1032,7 @@ test('GIF composition follows transport timing, pause, seeks, reverse, retrigger
   } finally { await page.close(); }
 });
 
-test('routed GIF voices display independent frames and release decoder resources', { skip: !browserAvailable }, async () => {
+test('routed GIF voices display independent frames and release decoder resources', gpu('routed GIF voices display independent frames and release decoder resources'), async () => {
   const page = await setup();
   try {
     const result = await page.evaluate(async () => {
