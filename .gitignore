@@ -13,3 +13,6 @@ native/engine-client/build/
 native/spec/build/
 electron/native/prism_spec.node
 *.stackdump
+# Native builds for other platforms come from CI (npm run build:link / build:video)
+electron/native/linux-*/
+electron/native/darwin-*/
