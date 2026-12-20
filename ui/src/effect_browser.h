@@ -19,7 +19,8 @@ class EffectBrowser : public QDialog {
   Q_OBJECT
 
  public:
-  explicit EffectBrowser(QWidget* parent = nullptr, logic::Registry::Kind kind = logic::Registry::Kind::Effect);
+  // embedded: a panel of the window instead of a dialog. Then choosing emits picked().
+  explicit EffectBrowser(QWidget* parent = nullptr, logic::Registry::Kind kind = logic::Registry::Kind::Effect, bool embedded = false);
   // The chosen effect type after exec(), or "".
   QString chosen() const { return chosen_; }
   // Narrows the list to names, ids or categories containing `text`.
@@ -31,11 +32,17 @@ class EffectBrowser : public QDialog {
   QLabel* status() const { return status_; }
   QPushButton* removeButton() const { return remove_; }
 
+ signals:
+  void picked(const QString& type, const QString& preset);
+  // One was clicked: the preview monitor shows it over the composition.
+  void looked(const QString& type, const QString& preset);
+
  private:
   QLineEdit* search_;
   QTreeWidget* tree_;
   QString chosen_;
   logic::Registry::Kind kind_;
+  bool flat_ = false;
   QPushButton* remove_ = nullptr;
   QLabel* status_ = nullptr;
 

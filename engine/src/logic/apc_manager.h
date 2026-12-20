@@ -75,7 +75,8 @@ class ApcManager {
  private:
   void introduce(ApcDevice& device);
   void enterHostMode(ApcDevice& device, double deviceId);
-  bool send(ApcDevice& device, const std::vector<double>& message, SendEffect effect = {});
+  bool send(ApcDevice& device, const std::vector<double>& message, SendEffect effect);
+  bool send(ApcDevice& device, const std::vector<double>& message) { return send(device, message, SendEffect()); }
   void dispatch(ApcDevice& device, const json::Value& event);
   void button(ApcDevice& device, const std::string& name, bool pressed);
   const json::Value* layerForRow(const ApcDevice& device, double row);

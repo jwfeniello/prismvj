@@ -12,3 +12,4 @@ engine/build/
 native/engine-client/build/
 native/spec/build/
 electron/native/prism_spec.node
+*.stackdump

@@ -46,7 +46,7 @@ void watchParent(unsigned long pid) {
 }
 
 int usage() {
-  std::fprintf(stderr, "usage: prism-engine --pipe <name> [--status <shm-name>] [--test-mode] [--no-gpu] [--adapter hardware|software] [--parent <pid>]\n");
+  std::fprintf(stderr, "usage: prism-engine --pipe <name> [--status <shm-name>] [--test-mode] [--no-gpu] [--adapter hardware|software] [--video-decoder auto|cpu|gpu] [--parent <pid>]\n");
   return 2;
 }
 
@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     else if (arg == "--hidden-outputs") options.hiddenOutputs = true;
     else if (arg == "--no-gpu") options.gpu = false;
     else if (arg == "--adapter" && i + 1 < argc) options.adapter = argv[++i];
+    else if (arg == "--video-decoder" && i + 1 < argc) options.videoDecoder = argv[++i];
     else if (arg == "--parent" && i + 1 < argc) { options.parentPid = std::strtoul(argv[++i], nullptr, 10); watchParent(options.parentPid); }
     else if (arg == "--version") { std::printf("prism-engine %s\n", PRISM_ENGINE_VERSION); return 0; }
     else return usage();

@@ -51,6 +51,12 @@ test('camera and screen clips draw what arrives, the right way up and mirrored o
   assert.deepEqual([at(60, 4), at(20, 4), at(4, 28)], [red, green, magenta]);
   at = await show(clip('screen', { device: 'test', cursor: true }, { red: false }));
   assert.deepEqual([at(4, 4), at(40, 28)], [[0, 0, 0], [0, 0, 1]], 'channel switches apply');
+  // clip.preview: the same clip, small, with the top row first.
+  const small = await host.request('clip.preview', { clipId: 'c', time: 0, width: 32, height: 32 });
+  assert.deepEqual([small.width, small.height, Buffer.from(small.pixels, 'base64').length], [32, 16, 32 * 16 * 4]);
+  assert.deepEqual([...Buffer.from(small.pixels, 'base64').subarray((14 * 32 + 28) * 4, (14 * 32 + 28) * 4 + 3)].map(value => Math.round(value / 255)), [0, 0, 1], 'bottom right, without red');
+  await assert.rejects(host.request('clip.preview', { clipId: 'gone' }), /no picture/);
+  await assert.rejects(host.request('clip.preview', {}), /clipId/);
   // A clip's own picture: its effects, not its layer; and the program goes on.
   const folder = await mkdtemp(path.join(os.tmpdir(), 'prism-engine-live-'));
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));

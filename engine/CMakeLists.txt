@@ -132,7 +132,7 @@ if(PRISM_GPU)
   include(cmake/gpu-deps.cmake)
   add_library(prism_gpu STATIC
     src/gpu/shader_translator.cpp
-    src/gpu/device.cpp
+    src/gpu/device.cpp src/gpu/readback.cpp
   )
   target_include_directories(prism_gpu PUBLIC src PRIVATE ${diligentcore_SOURCE_DIR}/Common/interface)
   target_link_libraries(prism_gpu

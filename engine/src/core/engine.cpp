@@ -1,5 +1,7 @@
 #include "core/engine.h"
 
+#include "audio/audio_track.h"
+
 #include "media/gif.h"
 #include "media/png_writer.h"
 
@@ -16,9 +18,31 @@
 
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+#endif
+
 namespace prism::core {
 
 using protocol::Command;
+
+#ifdef PRISM_HAS_GPU
+// With many threads the CPU decodes faster than frames come back from the
+// graphics card; with few, the card does (and leaves them free).
+bool Engine::hardwareVideo() const {
+  if (options_.adapter == "software" && options_.videoDecoder != "gpu") return false;
+  return options_.videoDecoder == "gpu" || (options_.videoDecoder == "auto" && std::thread::hardware_concurrency() < 12);
+}
+#endif
 
 Engine::Engine(Options options) : options_(std::move(options)) {
   if (!options_.statusName.empty()) status_.emplace(options_.statusName);
@@ -38,6 +62,7 @@ Engine::Engine(Options options) : options_(std::move(options)) {
         compositor_ = std::make_unique<Compositor>(*device_, *catalog_, asyncCompile());
         compositor_->setMixer(&mixer_);
         compositor_->setMaxMedia(options_.maxMedia);
+        compositor_->setHardwareVideo(hardwareVideo());
       } catch (const std::exception& problem) {
         catalogError_ = problem.what();
         std::fprintf(stderr, "prism-engine: no catalog: %s\n", problem.what());
@@ -212,6 +237,8 @@ Engine::Engine(Options options) : options_(std::move(options)) {
   handlers_[static_cast<std::uint16_t>(Command::OutputOptions)] = [this](const json::Value& body) { return outputOptions(body); };
 #ifdef PRISM_HAS_GPU
   handlers_[static_cast<std::uint16_t>(Command::OutputPreview)] = [this](const json::Value& body) { return outputPreview(body); };
+  handlers_[static_cast<std::uint16_t>(Command::ClipPreview)] = [this](const json::Value& body) { return clipPreview(body); };
+  handlers_[static_cast<std::uint16_t>(Command::AudioWaveform)] = [this](const json::Value& body) { return audioWaveform(body); };
   handlers_[static_cast<std::uint16_t>(Command::RecordStart)] = [this](const json::Value& body) { return recordStart(body); };
   handlers_[static_cast<std::uint16_t>(Command::RecordStop)] = [this](const json::Value&) { return recordStop(); };
 #endif
@@ -297,8 +324,19 @@ Engine::Engine(Options options) : options_(std::move(options)) {
   // is 1D) and answer { nativeWidth, nativeHeight, hasAlpha }, like
   // LiveEngine.getMediaInfo. remove frees the decoded image.
   auto prepare = [this](const json::Value& body, const char* field, const std::string& prefix) {
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     requireCompositor();
+    // Null: another thread is still reading the file, and the frames go on.
+    const auto settled = [&](const auto& ask) {
+      for (;;) {
+        json::Value info = ask();
+        if (!info.isNull()) return info;
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        lock.lock();
+        requireCompositor();
+      }
+    };
     const json::Value* item = body.find(field);
     if (!item || !item->isObject()) throw ipc::CommandError(std::string("\"") + field + "\" is required.");
     const json::Value* id = item->find("id");
@@ -309,8 +347,8 @@ Engine::Engine(Options options) : options_(std::move(options)) {
       if (kind && kind->isString() && kind->asString() == "video") {
         const json::Value* fps = item->find("sequenceFps");
         try {
-          if (fps && fps->isNumber() && fps->asNumber() > 0) return compositor_->prepareSequence(id->asString(), path->asString(), fps->asNumber());
-          return compositor_->prepareVideo(id->asString(), path->asString());
+          if (fps && fps->isNumber() && fps->asNumber() > 0) return settled([&] { return compositor_->prepareSequence(id->asString(), path->asString(), fps->asNumber()); });
+          return settled([&] { return compositor_->prepareVideo(id->asString(), path->asString()); });
         } catch (const std::exception& problem) {
           for (auto& key : compositor_->takeErrors()) compositorErrors_.push_back(key);
           throw ipc::CommandError(problem.what());
@@ -330,17 +368,19 @@ Engine::Engine(Options options) : options_(std::move(options)) {
       const json::Value* key = item->find("key");
       if (media::isGifAsset(path->asString(), name && name->isString() ? name->asString() : "", url && url->isString() ? url->asString() : "")) {
         try {
-          return compositor_->prepareGif(key && key->isString() ? key->asString() : id->asString(), id->asString(), path->asString());
+          return settled([&] { return compositor_->prepareGif(key && key->isString() ? key->asString() : id->asString(), id->asString(), path->asString()); });
         } catch (const std::exception& problem) {
           for (auto& error : compositor_->takeErrors()) compositorErrors_.push_back(error);
           throw ipc::CommandError(problem.what());
         }
       }
     }
-    const auto* entry = compositor_->image(prefix + id->asString(), path->asString());
-    for (auto& key : compositor_->takeErrors()) compositorErrors_.push_back(key);
-    if (!entry) throw ipc::CommandError("Cannot read " + path->asString() + ".");
-    return json::Value(json::Object{{"nativeWidth", static_cast<double>(entry->width)}, {"nativeHeight", static_cast<double>(entry->height)}, {"hasAlpha", entry->hasAlpha}});
+    try {
+      return settled([&] { return compositor_->prepareImage(prefix + id->asString(), path->asString()); });
+    } catch (const std::exception& problem) {
+      if (compositor_) for (auto& key : compositor_->takeErrors()) compositorErrors_.push_back(key);
+      throw ipc::CommandError(problem.what());
+    }
   };
   handlers_[static_cast<std::uint16_t>(Command::MediaPrepare)] = [prepare](const json::Value& body) { return prepare(body, "clip", ""); };
   handlers_[static_cast<std::uint16_t>(Command::MaskPrepare)] = [prepare](const json::Value& body) { return prepare(body, "mask", "mask:"); };
@@ -397,11 +437,16 @@ Engine::Engine(Options options) : options_(std::move(options)) {
 }
 
 Engine::~Engine() {
+#ifdef PRISM_HAS_GPU
+  ringReadback_.reset();  // their workers write to the ring and the sender
+  ndiReadback_.reset();
+#endif
 #if defined(PRISM_HAS_GPU) && defined(PRISM_HAS_FFMPEG)
   // A recording still running is completed, not lost.
   mixer_.setListener(nullptr);
+  collectRecording(true);
   if (recorder_) recorder_->finish();
-  for (std::thread& thread : finishing_) if (thread.joinable()) thread.join();
+  finishing_.join();
 #endif
 }
 
@@ -419,33 +464,56 @@ ipc::EngineInfo Engine::info(const std::string& version) const {
 }
 
 std::uint64_t Engine::renderFrame(double now) {
+  const double asked = platform::now();
   std::lock_guard lock(mutex_);
   const double started = platform::now();
   ++frame_;
   if (lastFrameTime_ > 0 && now > lastFrameTime_) {
     const double instant = 1.0 / (now - lastFrameTime_);
     fps_ = fps_ > 0 ? fps_ * 0.9 + instant * 0.1 : instant;
+    // Gaps over one and a half frames: how many did not happen.
+    const double frames = (now - lastFrameTime_) * options_.frameRate;
+    if (!options_.testMode && frames > 1.5) {
+      missed_ += static_cast<std::uint32_t>(std::lround(frames)) - 1;
+      // Why, for the log: what the frame before took, or the system woke this thread late.
+      if (frame_ > 60 && now > lateLogged_ + 1) {
+        lateLogged_ = now;
+        std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms\n",
+                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, lastDrawn_ * 1000, lastSent_ * 1000);
+      }
+    }
   }
   lastFrameTime_ = now;
+  lastWaited_ = started - asked;
+  double drawn = started;
 #ifdef PRISM_HAS_GPU
   if (!lost_ && compositor_ && compositor_->loaded()) {
     try {
+      device_->beginTiming();
       analyseAudio();
       compositor_->render(voices_, now, beat_, &params_);
       readComposition_ = true;
+      device_->endTiming();
+      drawn = platform::now();
       sendDmx(now);
       // The composition sender (share.config) gets every finished frame.
       if (spout_ && compositor_->output()) spout_->send(*compositor_->output());
       if (ndi_ && compositor_->output()) {
         const gpu::Texture& picture = *compositor_->output();
-        ndi_->send(device_->readPixels(picture, 0, 0, picture.width(), picture.height()), picture.width(), picture.height(), fps_);
-      }
+        if (options_.testMode) ndi_->send(device_->readPixels(picture, 0, 0, picture.width(), picture.height()), picture.width(), picture.height(), fps_);
+        else {
+          if (!ndiReadback_) ndiReadback_ = ndiReadback(*ndi_);
+          ndiReadback_->pump();
+          ndiReadback_->push(picture, now);
+        }
+      } else ndiReadback_.reset();
       presentScreens(now);
       recordFrame(now);
       monitorToRing(now);
     } catch (const std::exception& problem) {
       compositorErrors_.push_back(std::string("render:") + problem.what());
     }
+    device_->endTiming();
     for (auto& key : compositor_->takeErrors()) compositorErrors_.push_back(key);
   }
 #endif
@@ -458,13 +526,17 @@ std::uint64_t Engine::renderFrame(double now) {
       }
     compositorErrors_.clear();
   }
-  publish(now, static_cast<float>((platform::now() - started) * 1000.0));
+  const double done = platform::now();
+  lastDrawn_ = drawn - started;
+  lastSent_ = done - drawn;
+  publish(now, static_cast<float>((done - started) * 1000.0));
   return frame_;
 }
 
 void Engine::monitorToRing(double now) {
 #ifdef PRISM_HAS_GPU
   if (!ringMonitor_.program || !ring_ || !device_ || !compositor_ || !compositor_->output()) return;
+  if (ringReadback_) ringReadback_->pump();
   if (ringMonitor_.last >= 0 && now - ringMonitor_.last < 1.0 / ringMonitor_.maxRate) return;
   const gpu::Texture& frame = *compositor_->output();
   if (ringMonitor_.textures) {
@@ -484,9 +556,17 @@ void Engine::monitorToRing(double now) {
     return;
   }
   if (static_cast<std::size_t>(frame.width()) * frame.height() > ring_->maxPixels()) return;
-  const std::vector<std::uint8_t> pixels = device_->readPixels(frame, 0, 0, frame.width(), frame.height());
-  if (ring_->write(pixels.data(), frame.width(), frame.height(), now, ++ringFrame_) >= 0) ++ringMonitor_.frames;
   ringMonitor_.last = now;
+  if (options_.testMode) {
+    const std::vector<std::uint8_t> pixels = device_->readPixels(frame, 0, 0, frame.width(), frame.height());
+    if (ring_->write(pixels.data(), frame.width(), frame.height(), now, ++ringFrame_) >= 0) ++ringMonitor_.frames;
+    return;
+  }
+  if (!ringReadback_)
+    ringReadback_ = std::make_unique<gpu::Readback>(*device_, 4, [ring = &*ring_](const std::uint8_t* rows, std::size_t pitch, const gpu::Readback::Picture& about) {
+      ring->write(rows, about.width, about.height, about.time, static_cast<std::uint64_t>(about.index), pitch);
+    });
+  if (ringReadback_->push(frame, now, static_cast<std::int64_t>(ringFrame_ + 1))) { ++ringFrame_; ++ringMonitor_.frames; }
 #else
   (void)now;
 #endif
@@ -495,8 +575,8 @@ void Engine::monitorToRing(double now) {
 // dmx.output { config, protocol?, host?, port?, rate?, enabled? }: starts,
 // reconfigures or (enabled false / no config) stops DMX output. Protocol,
 // host, port and rate default to the config's own fields.
-// audio.config { outputDevice, bufferFrames }: "default" (or anything but
-// null/"none") plays the mix on the default output; null or "none" stops it.
+// audio.config { outputDevice, bufferFrames }: "default" or an output's id
+// (live.sources) plays the mix there; null or "none" stops it.
 json::Value Engine::audioConfig(const json::Value& body) {
   const auto named = [](const json::Value* device) { return device && !device->isNull() && !(device->isBool() && !device->asBool()) && !(device->isString() && (device->asString() == "none" || device->asString().empty())); };
   const auto id = [](const json::Value* device) { return device->isString() ? device->asString() : std::string("default"); };
@@ -543,7 +623,8 @@ json::Value Engine::audioConfig(const json::Value& body) {
   }
   const json::Value* buffer = body.find("bufferFrames");
   const int frames = buffer && buffer->isNumber() ? static_cast<int>(std::clamp(buffer->asNumber(), 128.0, 8192.0)) : 960;
-  if (!audioOutput_.start([this](float* out, std::size_t n) { mixer_.render(out, n); }, frames, &error)) throw ipc::CommandError(error);
+  if (!audioOutput_.running()) mixer_.settle();
+  if (!audioOutput_.start(id(device), [this](float* out, std::size_t n) { mixer_.render(out, n); }, frames, &error)) throw ipc::CommandError(error);
   reply["active"] = true;
   reply["device"] = audioOutput_.deviceName();
   reply["latency"] = audioOutput_.latency();
@@ -585,7 +666,7 @@ json::Value Engine::liveSources() {
     for (const auto& [id, name] : list) out.push_back(json::Object{{"id", id}, {"name", name}});
     return out;
   };
-  json::Object reply{{"audioInputs", pairs(audio::AudioInput::devices())}};
+  json::Object reply{{"audioInputs", pairs(audio::AudioInput::devices())}, {"audioOutputs", pairs(audio::AudioOutput::devices())}};
 #ifdef PRISM_HAS_GPU
   reply["cameras"] = pairs(media::cameras());
   reply["displays"] = displaysJson();
@@ -820,7 +901,8 @@ json::Value Engine::snapshot(const json::Value& body) {
   if (!frame) throw ipc::CommandError("Wait for a rendered frame before taking a snapshot.");
   const std::uint32_t width = frame->width(), height = frame->height();
   if (static_cast<std::uint64_t>(width) * height > 16'777'216) throw ipc::CommandError("Snapshot exceeds the current 16 megapixel limit.");
-  const std::vector<std::uint8_t> pixels = device_->readPixels(*frame, 0, 0, width, height);
+  const std::vector<std::uint8_t> pixels = pixelsOf(*frame, lock);
+  lock.unlock();  // encoding the PNG takes a while
   std::vector<std::uint8_t> rgba(pixels.size());
   const std::size_t stride = static_cast<std::size_t>(width) * 4;
   for (std::uint32_t y = 0; y < height; ++y)
@@ -942,6 +1024,7 @@ void Engine::presentScreens(double now) {
       try {
         if (kind == "spout" && (!out.spout || out.name != name)) out.spout = std::make_unique<output::SpoutSender>(*device_, name);
         if (kind == "ndi" && (!out.ndi || out.name != name) && (out.name != name || now >= out.ndiRetry)) {
+          out.ndiReadback.reset();
           out.ndi.reset();
           out.ndiRetry = now + 5;
           out.name = name;
@@ -959,7 +1042,12 @@ void Engine::presentScreens(double now) {
         if (out.spout && out.spout->send(*out.mapper->output())) out.sent++;
         if (out.ndi) {
           const gpu::Texture& picture = *out.mapper->output();
-          out.ndi->send(device_->readPixels(picture, 0, 0, picture.width(), picture.height()), picture.width(), picture.height(), fps_);
+          if (options_.testMode) out.ndi->send(device_->readPixels(picture, 0, 0, picture.width(), picture.height()), picture.width(), picture.height(), fps_);
+          else {
+            if (!out.ndiReadback) out.ndiReadback = ndiReadback(*out.ndi);
+            out.ndiReadback->pump();
+            out.ndiReadback->push(picture, now);
+          }
           out.sent++;
         }
         // The window appears a moment after it was asked for.
@@ -1033,14 +1121,13 @@ void Engine::mapScreen(const json::Value& screen, const std::string& id, ScreenO
 // output.preview { screen, width, height }: what a screen shows, open or not,
 // scaled to fit, as base64 RGBA with the top row first (the output editor).
 json::Value Engine::outputPreview(const json::Value& body) {
-  std::lock_guard lock(mutex_);
+  std::unique_lock lock(mutex_);
   const json::Value* idValue = body.find("screen");
   if (!idValue || !idValue->isString()) throw ipc::CommandError("\"screen\" is required.");
   const std::string& id = idValue->asString();
   if (!device_ || lost_ || !compositor_ || !readComposition_ || !compositor_->output()) throw ipc::CommandError("Nothing has been rendered yet.");
   const json::Value* screen = projectScreen(id);
   if (!screen) throw ipc::CommandError("There is no screen \"" + id + "\".");
-  const auto size = [&](const char* key, double fallback) { const json::Value* v = body.find(key); return v && v->isNumber() ? std::clamp(v->asNumber(), 16.0, 1920.0) : fallback; };
   ScreenOutput* out = nullptr;
   if (const auto open = screens_.find(id); open != screens_.end() && open->second.at == frame_ + 1) out = &open->second;
   else {
@@ -1048,12 +1135,76 @@ json::Value Engine::outputPreview(const json::Value& body) {
     std::map<std::string, ScreenOutput*> path;
     mapScreen(*screen, id, *out, lastFrameTime_, path);
   }
-  const gpu::Texture& picture = *out->mapper->output();
+  return smallPicture(*out->mapper->output(), body, lock);
+}
+
+// clip.preview { clipId, time, width, height }: one clip with its effects, as
+// the clip bank's thumbnails and the preview monitor show it, playing or not.
+// With { effect } instead: the composition through that effect.
+// Refused while its media is not decoded yet.
+json::Value Engine::clipPreview(const json::Value& body) {
+  std::unique_lock lock(mutex_);
+  const json::Value *id = body.find("clipId"), *time = body.find("time");
+  const json::Value* effect = body.find("effect");
+  if (!effect && (!id || !id->isString())) throw ipc::CommandError("\"clipId\" is required.");
+  if (!device_ || lost_ || !compositor_ || !readComposition_ || !compositor_->output()) throw ipc::CommandError("Nothing has been rendered yet.");
+  const gpu::Texture* picture = effect ? compositor_->effectPicture(*effect) : compositor_->clipPicture(id->asString(), time && time->isNumber() ? time->asNumber() : 0, lastFrameTime_);
+  if (!picture) throw ipc::CommandError("That clip has no picture yet.");
+  return smallPicture(*picture, body, lock);
+}
+
+// audio.waveform { path }: 256 peaks of a file's sound as base64 bytes, or
+// { pending: true } while it is being decoded; ask again then. Two at a time.
+json::Value Engine::audioWaveform(const json::Value& body) {
+  const json::Value* path = body.find("path");
+  if (!path || !path->isString()) throw ipc::CommandError("\"path\" is required.");
+  const json::Value pending = json::Object{{"pending", true}};
+  std::shared_future<std::vector<std::uint8_t>> result;
+  {
+    std::lock_guard lock(mutex_);
+    auto found = waveforms_.find(path->asString());
+    if (found == waveforms_.end()) {
+      const auto working = std::count_if(waveforms_.begin(), waveforms_.end(), [](const auto& item) { return item.second.wait_for(std::chrono::seconds(0)) != std::future_status::ready; });
+      if (working >= 2) return pending;
+      if (waveforms_.size() > 500) waveforms_.clear();
+      found = waveforms_.emplace(path->asString(), std::async(std::launch::async, [file = path->asString()] { return audio::AudioTrack::load(file).peaks(256); }).share()).first;
+    }
+    result = found->second;
+  }
+  if (result.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return pending;
+  try {
+    const std::vector<std::uint8_t>& peaks = result.get();
+    return json::Object{{"peaks", protocol::base64Encode(peaks.data(), peaks.size())}};
+  } catch (const std::exception& problem) {
+    throw ipc::CommandError(problem.what());
+  }
+}
+
+std::vector<std::uint8_t> Engine::pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock) {
+  if (options_.testMode) return device_->readPixels(picture, 0, 0, picture.width(), picture.height());
+  // Waiting for the GPU with the lock held stopped the frames for 7-15 ms.
+  gpu::Readback readback(*device_, 1);
+  readback.push(picture, 0);
+  for (const double deadline = platform::now() + 2; platform::now() < deadline;) {
+    lock.unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    lock.lock();
+    if (!device_ || lost_) break;
+    if (auto ready = readback.pop()) return std::move(ready->pixels);
+  }
+  throw ipc::CommandError("The picture did not come back from the GPU.");
+}
+
+// A picture scaled to fit width x height (default 640 x 360).
+json::Value Engine::smallPicture(const gpu::Texture& picture, const json::Value& body, std::unique_lock<platform::FairMutex>& lock) {
+  const auto size = [&](const char* key, double fallback) { const json::Value* v = body.find(key); return v && v->isNumber() ? std::clamp(v->asNumber(), 16.0, 1920.0) : fallback; };
   const double scale = std::min({1.0, size("width", 640) / picture.width(), size("height", 360) / picture.height()});
   const auto width = static_cast<std::uint32_t>(std::max(1.0, std::round(picture.width() * scale))), height = static_cast<std::uint32_t>(std::max(1.0, std::round(picture.height() * scale)));
   auto small = device_->createTexture(width, height);
   device_->draw(program(catalog_->vertexShader(), catalog_->pass("copy"), gpu::Filter::Linear), *small, {{"uOpacity", {1}}, {"uOpaque", {1}}}, {{"uImage", &picture}});
-  std::vector<std::uint8_t> pixels = device_->readPixels(*small, 0, 0, width, height);
+  std::vector<std::uint8_t> pixels = pixelsOf(*small, lock);
+  small.reset();
+  lock.unlock();
   // Top row first.
   const std::size_t stride = static_cast<std::size_t>(width) * 4;
   for (std::uint32_t y = 0; y < height / 2; ++y) std::swap_ranges(pixels.begin() + static_cast<std::ptrdiff_t>(y * stride), pixels.begin() + static_cast<std::ptrdiff_t>((y + 1) * stride), pixels.begin() + static_cast<std::ptrdiff_t>((height - 1 - y) * stride));
@@ -1067,8 +1218,8 @@ json::Value Engine::recordStart(const json::Value& body) {
   (void)body;
   throw ipc::CommandError("This engine was built without FFmpeg, so it cannot record.");
 #else
-  std::lock_guard lock(mutex_);
-  if (recorder_) throw ipc::CommandError("A recording is already running.");
+  std::unique_lock lock(mutex_);
+  if (recorder_ || recorderOpening_) throw ipc::CommandError("A recording is already running.");
   if (!compositor_ || lost_ || !readComposition_ || !compositor_->output()) throw ipc::CommandError("Wait for a rendered frame before recording.");
   const auto text = [&](const char* key, const std::string& fallback) { const json::Value* v = body.find(key); return v && v->isString() ? v->asString() : fallback; };
   media::RecorderOptions options;
@@ -1084,22 +1235,60 @@ json::Value Engine::recordStart(const json::Value& body) {
   if (const json::Value* audio = body.find("audio"); audio && audio->isBool()) options.audio = audio->asBool();
   options.width = compositor_->output()->width();
   options.height = compositor_->output()->height();
+  // The file and the encoder open while the frames go on.
+  std::shared_ptr<media::Recorder> recorder;
+  std::string failure;
+  recorderOpening_ = true;
+  gpu::Device* device = device_.get();
+  std::unique_ptr<gpu::Readback> readback;
+  lock.unlock();
   try {
-    recorder_ = std::make_shared<media::Recorder>(options);
+    recorder = std::make_shared<media::Recorder>(options);
   } catch (const std::exception& problem) {
-    throw ipc::CommandError(problem.what());
+    failure = problem.what();
   }
+  lock.lock();
+  // The pictures' way back, created before the first frame needs it.
+  if (recorder && device_.get() == device && !lost_) {
+    readback = recordReadback(recorder);
+    lock.unlock();
+    readback->reserve(options.width, options.height);
+    lock.lock();
+    if (device_.get() != device || lost_) readback.reset();
+  }
+  recorderOpening_ = false;
+  if (!recorder) throw ipc::CommandError(failure);
+  recorder_ = std::move(recorder);
+  recordReadback_ = std::move(readback);
   recordingPath_ = options.path;
   recordingFps_ = options.fps;
   recordingStart_ = -1;
+  recordNext_ = 0;
+  if (!audioOutput_.running()) mixer_.settle();  // the recording runs the mix then
   return json::Object{{"path", recordingPath_}, {"width", static_cast<double>(options.width)}, {"height", static_cast<double>(options.height)}, {"fps", options.fps}};
 #endif
 }
 
 // record.stop {}: replies at once; record.finished comes when the file is complete.
 json::Value Engine::recordStop() {
-  std::lock_guard lock(mutex_);
-  if (!recorder_) throw ipc::CommandError("Nothing is being recorded.");
+  std::unique_lock lock(mutex_);
+  if (!recorder_ || recorderStopping_) throw ipc::CommandError("Nothing is being recorded.");
+#ifdef PRISM_HAS_GPU
+  // The last pictures arrive in a frame or two; the frames go on meanwhile.
+  if (!options_.testMode) {
+    recorderStopping_ = true;
+    mixer_.setListener(nullptr);
+    for (int wait = 0; wait < 250 && recorder_ && recordReadback_ && !recordReadback_->empty() && !lost_; ++wait) {
+      lock.unlock();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      lock.lock();
+      collectRecording(false);
+    }
+    recorderStopping_ = false;
+    if (!recorder_) return json::Object{{"path", recordingPath_}};  // it failed meanwhile and has said so
+  }
+#endif
+  collectRecording(true);
   finishRecording(std::move(recorder_));
   recorder_.reset();
   return json::Object{{"path", recordingPath_}};
@@ -1108,7 +1297,7 @@ json::Value Engine::recordStop() {
 void Engine::finishRecording(std::shared_ptr<media::Recorder> recorder) {
   mixer_.setListener(nullptr);
 #ifdef PRISM_HAS_FFMPEG
-  finishing_.emplace_back([this, recorder = std::move(recorder)] {
+  finishing_.start([this, recorder = std::move(recorder)] {
     const media::Recorder::Result result = recorder->finish();
     postEvent(protocol::Event::RecordFinished, json::Object{{"path", result.path}, {"frames", static_cast<double>(result.frames)}, {"dropped", static_cast<double>(result.dropped)},
                                                             {"seconds", result.seconds}, {"error", result.error.empty() ? json::Value() : json::Value(result.error)}});
@@ -1118,12 +1307,28 @@ void Engine::finishRecording(std::shared_ptr<media::Recorder> recorder) {
 #endif
 }
 
+#if defined(PRISM_HAS_GPU) && defined(PRISM_HAS_FFMPEG)
+std::unique_ptr<gpu::Readback> Engine::recordReadback(std::shared_ptr<media::Recorder> recorder) {
+  return std::make_unique<gpu::Readback>(*device_, 8, [recorder = std::move(recorder)](const std::uint8_t* rows, std::size_t pitch, const gpu::Readback::Picture& about) {
+    recorder->video(gpu::Readback::Picture::packed(rows, pitch, about.width, about.height, recorder->spare()), about.width, about.height, about.index);
+  });
+}
+#endif
+
+#ifdef PRISM_HAS_GPU
+std::unique_ptr<gpu::Readback> Engine::ndiReadback(output::NdiSender& sender) {
+  return std::make_unique<gpu::Readback>(*device_, 4, [&sender, fps = options_.frameRate](const std::uint8_t* rows, std::size_t pitch, const gpu::Readback::Picture& about) {
+    sender.send(gpu::Readback::Picture::packed(rows, pitch, about.width, about.height), about.width, about.height, fps);
+  });
+}
+#endif
+
 void Engine::recordFrame(double now) {
 #ifndef PRISM_HAS_FFMPEG
   (void)now;
 #else
-  if (!recorder_) return;
-  if (!recorder_->error().empty()) { finishRecording(std::move(recorder_)); recorder_.reset(); return; }
+  if (!recorder_ || recorderStopping_) return;
+  if (!recorder_->error().empty()) { recordReadback_.reset(); finishRecording(std::move(recorder_)); recorder_.reset(); return; }
   if (recordingStart_ < 0) {
     recordingStart_ = now;
     mixer_.setListener([recorder = recorder_](const float* samples, std::size_t frames) { recorder->audio(samples, frames); });
@@ -1141,9 +1346,28 @@ void Engine::recordFrame(double now) {
     }
   }
   const auto index = static_cast<std::int64_t>(std::floor(elapsed * recordingFps_ + 0.5));
-  if (index < recorder_->nextIndex()) return;
-  const gpu::Texture& frame = *compositor_->output();
-  recorder_->video(device_->readPixels(frame, 0, 0, frame.width(), frame.height()), frame.width(), frame.height(), index);
+  collectRecording(false);
+  if (index < recordNext_) return;
+  recordNext_ = index + 1;
+  if (!recordReadback_) recordReadback_ = recordReadback(recorder_);
+  if (recordReadback_->push(*compositor_->output(), now, index)) return;
+  // Every slot is on its way: wait for one rather than lose one.
+  recordReadback_->pump(gpu::Readback::Wait::OneSlot);
+  recordReadback_->push(*compositor_->output(), now, index);
+#endif
+}
+
+void Engine::collectRecording(bool all) {
+#if defined(PRISM_HAS_GPU) && defined(PRISM_HAS_FFMPEG)
+  if (!recordReadback_ || !recorder_) return;
+  try {
+    recordReadback_->pump(all ? gpu::Readback::Wait::All : gpu::Readback::Wait::None);
+  } catch (const std::exception& problem) {
+    compositorErrors_.push_back(std::string("record:") + problem.what());
+  }
+  if (all) recordReadback_.reset();
+#else
+  (void)all;
 #endif
 }
 
@@ -1216,6 +1440,10 @@ void Engine::publish(double now, float cpuMs) {
   frame.frame = frame_;
   frame.fps = static_cast<float>(fps_);
   frame.cpuMs = cpuMs;
+  frame.missedPresents = missed_;
+#ifdef PRISM_HAS_GPU
+  if (device_) frame.gpuMs = static_cast<float>(device_->gpuMs());
+#endif
   json::Object tail;
   if (json::Value timecode = timecodeState(now); timecode.isObject()) tail["timecode"] = timecode;
   // Levels once something has been mixed (or an input is analysed): the master, then each layer.
@@ -1243,13 +1471,30 @@ void Engine::run(const std::atomic<bool>& stop) {
   using clock = std::chrono::steady_clock;
   const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / options_.frameRate));
   auto next = clock::now();
+#ifdef _WIN32
+  // Before encoders, decoders and other programs; it sleeps most of the time.
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+  // Sleep alone wakes on the system tick, up to 15.6 ms late.
+  const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+#endif
   while (!stop.load()) {
+    wokenLate_ = std::max(0.0, std::chrono::duration<double>(clock::now() - next).count());
     renderFrame(platform::now());
     next += period;
     const auto current = clock::now();
     if (next < current) next = current;  // a stall drops frames instead of bursting to catch up
+#ifdef _WIN32
+    if (timer && next > current) {
+      LARGE_INTEGER due;
+      due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(next - current).count() / 100;
+      if (due.QuadPart < 0 && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) && WaitForSingleObject(timer, 1000) == WAIT_OBJECT_0) continue;
+    }
+#endif
     std::this_thread::sleep_until(next);
   }
+#ifdef _WIN32
+  if (timer) CloseHandle(timer);
+#endif
 }
 
 #ifdef PRISM_HAS_GPU
@@ -1389,6 +1634,9 @@ void Engine::loseDevice() {
   if (compositor_ && compositor_->loaded()) pendingProject_ = compositor_->project();
   spoutName_ = spout_ ? spout_->name() : std::string();
   // Everything that holds GPU objects goes before the device.
+  ringReadback_.reset();
+  recordReadback_.reset();
+  ndiReadback_.reset();
   mapper_.reset();
   screens_.clear();  // rebuilt on the next frame after a restore
   virtuals_.clear();
@@ -1414,6 +1662,7 @@ void Engine::restoreDevice() {
     compositor_ = std::make_unique<Compositor>(*device_, *catalog_, asyncCompile());
     compositor_->setMixer(&mixer_);
         compositor_->setMaxMedia(options_.maxMedia);
+        compositor_->setHardwareVideo(hardwareVideo());
     if (pendingProject_.isObject()) compositor_->load(pendingProject_);
   }
   if (!spoutName_.empty()) spout_ = std::make_unique<output::SpoutSender>(*device_, spoutName_);
@@ -1716,6 +1965,7 @@ json::Value Engine::shareConfig(const json::Value& body) {
   if (const json::Value* ndi = body.find("ndi"); ndi && ndi->isObject()) {
     const json::Value* enabled = ndi->find("enabled");
     const std::string name = text(*ndi, "name", "PrismVJ");
+    ndiReadback_.reset();  // it sends through the old one
     if (!enabled || !enabled->isBool() || !enabled->asBool()) ndi_.reset();
     else if (!ndi_ || ndi_->name() != name) {
       ndi_.reset();

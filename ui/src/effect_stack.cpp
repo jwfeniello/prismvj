@@ -1,9 +1,14 @@
 #include "effect_stack.h"
 
 #include <QComboBox>
-#include <QFormLayout>
+#include <QDrag>
+#include <QDropEvent>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
+#include <QMenu>
+#include <QMimeData>
+#include <QPainter>
 #include <QSlider>
 #include <QVBoxLayout>
 
@@ -12,11 +17,14 @@
 #include "animation_editor.h"
 #include "animation_strip.h"
 #include "effect_browser.h"
+#include "effect_presets.h"
 #include "param_control.h"
 
 #include <QToolButton>
 #include "logic/registry.h"
 #include "preferences.h"
+#include "rows.h"
+#include "theme.h"
 
 namespace prism::ui {
 
@@ -29,35 +37,112 @@ const json::Value* definitionOf(const json::Value& effect, bool audio) {
 }
 }  // namespace
 
+EffectList::EffectList(QWidget* parent) : QListWidget(parent) {
+  setDragEnabled(true);
+  setAcceptDrops(true);
+}
+
+void EffectList::startDrag(Qt::DropActions) {
+  const QListWidgetItem* item = currentItem();
+  if (!item || count() < 2) return;
+  auto* drag = new QDrag(this);
+  auto* dragged = new QMimeData;
+  dragged->setData(QLatin1String(kMoveMime), item->data(kIdRole).toString().toUtf8());
+  drag->setMimeData(dragged);
+  drag->setPixmap(viewport()->grab(visualItemRect(item)));
+  drag->exec(Qt::MoveAction);
+  gap_ = -1;
+  viewport()->update();
+}
+
+int EffectList::rowOf(const QMimeData* mime) const {
+  const QString id = QString::fromUtf8(mime->data(QLatin1String(kMoveMime)));
+  for (int row = 0; !id.isEmpty() && row < count(); ++row) if (item(row)->data(kIdRole).toString() == id) return row;
+  return -1;
+}
+
+int EffectList::gapAt(const QPoint& at) const {
+  for (int row = 0; row < count(); ++row) if (at.y() < visualItemRect(item(row)).center().y()) return row;
+  return count();
+}
+
+// Anything else dragged here goes on to the panel, which takes effects.
+void EffectList::dragEnterEvent(QDragEnterEvent* event) { if (rowOf(event->mimeData()) >= 0) event->acceptProposedAction(); else event->ignore(); }
+
+void EffectList::dragMoveEvent(QDragMoveEvent* event) {
+  if (rowOf(event->mimeData()) < 0) { event->ignore(); return; }
+  gap_ = gapAt(event->position().toPoint());
+  event->acceptProposedAction();
+  viewport()->update();
+}
+
+void EffectList::dragLeaveEvent(QDragLeaveEvent*) { gap_ = -1; viewport()->update(); }
+
+void EffectList::dropEvent(QDropEvent* event) {
+  const int from = rowOf(event->mimeData()), gap = gapAt(event->position().toPoint());
+  gap_ = -1;
+  viewport()->update();
+  if (from < 0) { event->ignore(); return; }
+  event->acceptProposedAction();
+  const int to = gap > from ? gap - 1 : gap;
+  if (to != from) emit moved(item(from)->data(kIdRole).toString(), to);
+}
+
+void EffectList::paintEvent(QPaintEvent* event) {
+  QListWidget::paintEvent(event);
+  if (gap_ < 0 || !count()) return;
+  const int y = gap_ < count() ? visualItemRect(item(gap_)).top() : visualItemRect(item(count() - 1)).bottom() - 1;
+  QPainter painter(viewport());
+  painter.fillRect(QRect(0, y, viewport()->width(), 2), theme::kAccent);
+}
+
 EffectStack::EffectStack(ProjectState& state, QWidget* parent, bool audio) : QWidget(parent), state_(state), audio_(audio) {
   setObjectName(QStringLiteral("effectStack"));
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  auto* title = new QLabel(audio ? tr("Audio effects") : tr("Effects"), this);
-  QFont font = title->font();
-  font.setBold(true);
-  title->setFont(font);
-  layout->addWidget(title);
-  list_ = new QListWidget(this);
+  layout->setSpacing(0);
+  head_ = new SectionHead(audio ? tr("Audio effects") : tr("Effects"), audio ? SectionHead::Tone::Audio : SectionHead::Tone::Video, this);
+  layout->addWidget(head_);
+  auto* body = new QWidget(this);
+  auto* bodyLayout = new QVBoxLayout(body);
+  bodyLayout->setContentsMargins(0, 0, 0, 0);
+  bodyLayout->setSpacing(0);
+  layout->addWidget(body);
+  list_ = new EffectList(body);
   list_->setObjectName(QStringLiteral("effectList"));
-  list_->setMaximumHeight(140);
-  layout->addWidget(list_);
-  auto* buttons = new QHBoxLayout();
-  add_ = new QPushButton(tr("Add…"), this);
-  add_->setObjectName(QStringLiteral("effectAdd"));
-  remove_ = new QPushButton(tr("Remove"), this);
-  remove_->setObjectName(QStringLiteral("effectRemove"));
-  up_ = new QPushButton(tr("Up"), this);
-  up_->setObjectName(QStringLiteral("effectUp"));
-  down_ = new QPushButton(tr("Down"), this);
-  down_->setObjectName(QStringLiteral("effectDown"));
-  for (QPushButton* button : {add_, remove_, up_, down_}) buttons->addWidget(button);
-  layout->addLayout(buttons);
-  params_ = new QWidget(this);
+  list_->setFrameShape(QFrame::NoFrame);
+  list_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  bodyLayout->addWidget(list_);
+  const auto button = [this](const QString& label, const QString& tip, const char* name) {
+    auto* out = new QPushButton(label, head_);
+    out->setObjectName(QLatin1String(name));
+    out->setToolTip(tip);
+    out->setFlat(true);
+    out->setAutoDefault(false);
+    out->setFixedSize(20, 18);
+    out->setFocusPolicy(Qt::NoFocus);
+    head_->addControl(out);
+    return out;
+  };
+  presetButton_ = button(QStringLiteral("P."), tr("Presets of the selected effect"), "effectPresets");
+  presets_ = new QMenu(this);
+  connect(presets_, &QMenu::aboutToShow, this, &EffectStack::fillPresets);
+  connect(presetButton_, &QPushButton::clicked, this, [this] { presets_->popup(presetButton_->mapToGlobal(QPoint(0, presetButton_->height()))); });
+  askPresetName = [this](const QString& suggestion) {
+    if (!nativeDialogsAllowed()) return QString();
+    return QInputDialog::getText(this, tr("Save preset"), tr("Name"), QLineEdit::Normal, suggestion);
+  };
+  up_ = button(QStringLiteral("↑"), tr("Moves the selected effect up"), "effectUp");
+  down_ = button(QStringLiteral("↓"), tr("Moves the selected effect down"), "effectDown");
+  remove_ = button(QString(), tr("Removes the selected effect"), "effectRemove");
+  remove_->setIcon(theme::icon(theme::Icon::Cross));
+  add_ = button(QStringLiteral("+"), audio ? tr("Adds an audio effect") : tr("Adds an effect"), "effectAdd");
+  params_ = new Rows(body);
   params_->setObjectName(QStringLiteral("effectParams"));
-  form_ = new QFormLayout(params_);
-  form_->setContentsMargins(0, 4, 0, 0);
-  layout->addWidget(params_);
+  form_ = params_;
+  bodyLayout->addWidget(params_);
+  head_->control(body, QString(), true);
 
   chooseEffect = [this] {
     EffectBrowser browser(this, audio_ ? logic::Registry::Kind::AudioEffect : logic::Registry::Kind::Effect);
@@ -66,14 +151,9 @@ EffectStack::EffectStack(ProjectState& state, QWidget* parent, bool audio) : QWi
   owner = [this] { return state_.selectedLayerId.isEmpty() ? std::nullopt : std::optional(ProjectState::layerPath(state_.selectedLayerId.toStdString())); };
   // Edits only happen with an owner: without one the stack is disabled.
   const auto ownerPath = [this] { return owner().value_or(std::string()); };
-  connect(add_, &QPushButton::clicked, this, [this, ownerPath] {
+  connect(add_, &QPushButton::clicked, this, [this] {
     const QString type = chooseEffect ? chooseEffect() : QString();
-    if (type.isEmpty()) return;
-    QString error;
-    const std::string id = owner() ? state_.addEffect(ownerPath(), type.toStdString(), &error, audio_) : std::string();
-    if (id.empty()) { emit problem(error); return; }
-    refresh();
-    selectEffect(id);
+    if (!type.isEmpty()) add(type);
   });
   connect(remove_, &QPushButton::clicked, this, [this, ownerPath] {
     const std::string id = selectedEffect();
@@ -93,6 +173,11 @@ EffectStack::EffectStack(ProjectState& state, QWidget* parent, bool audio) : QWi
   };
   connect(up_, &QPushButton::clicked, this, [move] { move(-1); });
   connect(down_, &QPushButton::clicked, this, [move] { move(1); });
+  connect(list_, &EffectList::moved, this, [this, ownerPath](const QString& id, int row) {
+    state_.moveEffect(ownerPath(), id.toStdString(), row, audio_);
+    refresh();
+    selectEffect(id.toStdString());
+  });
   connect(list_, &QListWidget::currentRowChanged, this, [this] {
     if (!updating_) rebuildParams();
   });
@@ -101,6 +186,55 @@ EffectStack::EffectStack(ProjectState& state, QWidget* parent, bool audio) : QWi
     state_.setEffectValue(ownerPath(), item->data(kIdRole).toString().toStdString(), "enabled", item->checkState() == Qt::Checked, audio_);
   });
   refresh();
+}
+
+QWidget* EffectStack::params() const { return params_; }
+
+void EffectStack::fillPresets() {
+  presets_->clear();
+  const auto path = owner();
+  const json::Value* effect = path ? state_.effect(*path, selectedEffect(), audio_) : nullptr;
+  if (!effect) return;
+  const QString type = text(effect->find("type"));
+  const QStringList names = EffectPresets::instance().names(type, audio_);
+  for (const QString& name : names) presets_->addAction(name, this, [this, name] { applyPreset(name); });
+  if (!names.isEmpty()) presets_->addSeparator();
+  presets_->addAction(tr("Save as…"), this, [this] {
+    const auto now = owner();
+    const json::Value* chosen = now ? state_.effect(*now, selectedEffect(), audio_) : nullptr;
+    const json::Value* definition = chosen ? definitionOf(*chosen, audio_) : nullptr;
+    if (!chosen) return;
+    const json::Value copy = *chosen;  // the project can change while the name is asked for
+    const QString name = askPresetName(definition ? text(definition->find("name")) : QString());
+    if (!name.trimmed().isEmpty()) EffectPresets::instance().save(copy, audio_, name);
+  })->setObjectName(QStringLiteral("presetSave"));
+  if (names.isEmpty()) return;
+  QMenu* remove = presets_->addMenu(tr("Delete"));
+  for (const QString& name : names) remove->addAction(name, this, [this, type, name] { EffectPresets::instance().remove(type, audio_, name); });
+}
+
+void EffectStack::applyPreset(const QString& name) {
+  const auto path = owner();
+  const std::string id = selectedEffect();
+  const json::Value* effect = path ? state_.effect(*path, id, audio_) : nullptr;
+  const json::Value preset = effect ? EffectPresets::instance().find(text(effect->find("type")), audio_, name) : json::Value();
+  if (!preset.isObject()) return;
+  if (const json::Value* params = preset.find("params"); params && params->isObject())
+    for (const auto& [key, value] : params->asObject()) state_.setEffectParam(*path, id, key, value, audio_);
+  if (!audio_)
+    for (const char* key : {"opacity", "blend"}) if (const json::Value* value = preset.find(key); value && !value->isNull()) state_.setEffectValue(*path, id, key, *value, audio_);
+  rebuildParams();
+}
+
+bool EffectStack::add(const QString& type, const QString& preset) {
+  QString error;
+  const auto path = owner();
+  const std::string id = path ? state_.addEffect(*path, type.toStdString(), &error, audio_) : std::string();
+  if (id.empty()) { emit problem(error); return false; }
+  refresh();
+  selectEffect(id);
+  if (!preset.isEmpty()) applyPreset(preset);
+  return true;
 }
 
 std::string EffectStack::selectedEffect() const {
@@ -131,6 +265,11 @@ void EffectStack::refresh() {
     }
   }
   setEnabled(layer != nullptr);
+  // As high as its effects.
+  list_->setFixedHeight(std::max(0, list_->count() ? list_->sizeHintForRow(0) * list_->count() : 0));
+  list_->setVisible(list_->count() > 0);
+  // Nothing to show: the panel says where to drop one.
+  setVisible(list_->count() > 0);
   updating_ = false;
   if (!keep.empty()) selectEffect(keep);
   if (list_->currentRow() < 0 && list_->count()) list_->setCurrentRow(0);
@@ -142,7 +281,7 @@ void EffectStack::refresh() {
 }
 
 void EffectStack::rebuildParams() {
-  while (form_->rowCount()) form_->removeRow(0);
+  form_->clear();
   const std::optional<std::string> current = owner();
   const std::string ownerPath = current.value_or(std::string()), effectId = selectedEffect();
   const bool selected = list_->currentRow() >= 0;
@@ -157,20 +296,20 @@ void EffectStack::rebuildParams() {
 
   // Opacity and blend of the effect itself (audio effects have Dry/Wet).
   if (!audio_) {
-  auto* opacity = new QSlider(Qt::Horizontal, params_);
-  opacity->setObjectName(QStringLiteral("effectOpacity"));
-  opacity->setRange(0, 1000);
-  opacity->setValue(static_cast<int>(std::lround(number(effect->find("opacity"), 1) * 1000)));
-  connect(opacity, &QSlider::valueChanged, this, [this, ownerPath, effectId](int value) { state_.setEffectValue(ownerPath, effectId, "opacity", value / 1000.0); });
+  auto* opacity = new NumberField(0, 1, 3, params_);
+  opacity->slider()->setObjectName(QStringLiteral("effectOpacity"));
+  opacity->setPercent(true);
+  opacity->setValue(number(effect->find("opacity"), 1));
+  connect(opacity, &NumberField::changed, this, [this, ownerPath, effectId](double value) { state_.setEffectValue(ownerPath, effectId, "opacity", value); });
   form_->addRow(tr("Opacity"), opacity);
   auto* blend = new QComboBox(params_);
   blend->setObjectName(QStringLiteral("effectBlend"));
-  for (const std::string& id : logic::Registry::instance().blendIds()) blend->addItem(QString::fromStdString(id), QString::fromStdString(id));
+  for (const std::string& id : logic::Registry::instance().blendIds()) blend->addItem(BlendBox::label(QString::fromStdString(id)), QString::fromStdString(id));
   blend->setCurrentIndex(std::max(0, blend->findData(text(effect->find("blend")))));
   connect(blend, &QComboBox::currentIndexChanged, this, [this, ownerPath, effectId, blend](int) {
     state_.setEffectValue(ownerPath, effectId, "blend", blend->currentData().toString().toStdString());
   });
-  form_->addRow(tr("Blend"), blend);
+  form_->addRow(tr("Blend Mode"), blend);
   }
 
   const json::Value* params = definition ? definition->find("params") : nullptr;
@@ -179,9 +318,9 @@ void EffectStack::rebuildParams() {
     const std::string key = text(param.find("key")).toStdString();
     const QString label = text(param.find("label")).isEmpty() ? QString::fromStdString(key) : text(param.find("label"));
     const std::string type = text(param.find("type")).toStdString();
-    const json::Value* current = values ? values->find(key) : nullptr;
+    const json::Value* stored = values ? values->find(key) : nullptr;
     const json::Value* fallback = param.find("default");
-    const json::Value& value = current ? *current : fallback ? *fallback : json::Value();
+    const json::Value& value = stored ? *stored : fallback ? *fallback : json::Value();
     const ParamControl control = makeParamControl(param, value, params_, [setParam, key](const json::Value& v) { setParam(key, v); });
     if (!control.widget) continue;
     // Numbers, switches and choices can be animated: a "~" button, and the strip while they are.

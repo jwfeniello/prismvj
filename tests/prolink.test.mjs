@@ -111,7 +111,8 @@ async function fakeDatabase(tracks, { refuse = false } = {}) {
     });
   });
   await new Promise(resolve => db.listen(0, '127.0.0.1', resolve));
-  const lookup = net.createServer(socket => socket.on('error', () => {}).once('data', () => { const port = Buffer.alloc(2); port.writeUInt16BE(db.address().port); socket.end(port); }));
+  const dbPort = db.address().port;  // kept: a late lookup can arrive once db is closed
+  const lookup = net.createServer(socket => socket.on('error', () => {}).once('data', () => { const port = Buffer.alloc(2); port.writeUInt16BE(dbPort); socket.end(port); }));
   await new Promise(resolve => lookup.listen(0, '127.0.0.1', resolve));
   return { port: lookup.address().port, seen, close: () => { db.close(); lookup.close(); } };
 }

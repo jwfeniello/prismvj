@@ -136,5 +136,32 @@ test('audio.config plays the mix on the default output and stops it', { skip: !b
   assert.ok(state.audio.written > 4800, `${state.audio.written} frames written`);
   await assert.rejects(host.request('test.renderAudio', { frames: 100 }), /audio device off/);
   assert.equal((await host.request('audio.config', { outputDevice: null })).active, false);
+  // Any connected output can be chosen by its id; one that is gone says so.
+  const { audioOutputs } = await host.request('live.sources', {});
+  const same = audioOutputs.find(item => item.name === reply.device);
+  assert.ok(same, `${reply.device} is listed`);
+  assert.equal((await host.request('audio.config', { outputDevice: same.id })).device, reply.device);
+  await assert.rejects(host.request('audio.config', { outputDevice: '{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}' }), /not connected/);
+  assert.equal((await host.request('audio.config', { outputDevice: null })).active, false);
   assert.equal((await host.request('test.state', {})).audio.output, false);
+});
+
+test('a waveform shows where a file is loud', { skip, timeout: 60000 }, async t => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'prism-engine-wave-'));
+  let host = null;
+  t.after(async () => { await host?.stop(); await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  // A second of silence, then a second of sound; and a movie without sound.
+  const wav = path.join(folder, 'half.wav'), silent = path.join(folder, 'silent.mp4');
+  await promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-filter_complex', 'anullsrc=r=48000:cl=stereo:d=1[a];sine=f=440:r=48000:d=1,pan=stereo|c0=c0|c1=c0[b];[a][b]concat=n=2:v=0:a=1[out]', '-map', '[out]', wav]);
+  await promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=32x32:d=0.2:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', silent]);
+  host = new EngineHost({ binary, testMode: true });
+  const hello = await host.start();
+  if (hello.backend === 'none' || !decodesSound(hello)) return t.skip('this engine does not decode sound');
+  const ask = async file => { for (;;) { const reply = await host.request('audio.waveform', { path: file }); if (!reply.pending) return [...Buffer.from(reply.peaks, 'base64')]; await new Promise(resolve => setTimeout(resolve, 20)); } };
+  const peaks = await ask(wav);
+  assert.equal(peaks.length, 256);
+  assert.ok(peaks.slice(0, 126).every(value => value === 0), 'silence first');
+  assert.ok(peaks.slice(130, 255).every(value => value > 240), 'then sound');
+  await assert.rejects(ask(silent), /audio|sound/i);
+  await assert.rejects(ask(path.join(folder, 'gone.wav')));
 });

@@ -29,6 +29,7 @@ add_library(prism_ui_engine STATIC
   ${ENGINE_SRC}/protocol/json.cpp
   ${ENGINE_SRC}/protocol/base64.cpp
   ${ENGINE_SRC}/platform/shared_memory.cpp
+  ${ENGINE_SRC}/platform/clock.cpp
   ${ENGINE_SRC}/logic/registry.cpp
   ${ENGINE_SRC}/logic/model.cpp
   ${ENGINE_SRC}/logic/transport.cpp
@@ -48,6 +49,8 @@ add_library(prism_ui_engine STATIC
   ${ENGINE_SRC}/output/output_model.cpp
   ${ENGINE_SRC}/logic/isf_parse.cpp
   ${ENGINE_SRC}/logic/osc.cpp
+  ${ENGINE_SRC}/logic/track_triggers.cpp
+  ${ENGINE_SRC}/output/dmx.cpp
 )
 target_include_directories(prism_ui_engine PUBLIC ${ENGINE_SRC})
 prism_ui_options(prism_ui_engine)
@@ -57,13 +60,20 @@ add_library(prism_ui_core STATIC
   src/project_state.cpp
   src/frame_monitor.cpp
   src/clip_grid.cpp
+  src/rows.cpp
+  src/theme.cpp
+  src/workspace.cpp
   src/inspector.cpp
   src/effect_browser.cpp
+  src/effect_presets.cpp
   src/effect_stack.cpp
   src/audio_controls.cpp
   src/engine_status.cpp
   src/level_meter.cpp
+  src/link_session.cpp
   src/prolink_panel.cpp
+  src/prolink_follow.cpp
+  src/control_outputs.cpp
   src/controllers.cpp
   src/converter_panel.cpp
   src/files_panel.cpp
@@ -88,6 +98,26 @@ target_include_directories(prism_ui_core PUBLIC src)
 target_link_libraries(prism_ui_core PUBLIC prism_ui_engine Qt6::Widgets Qt6::Network PRIVATE Qt6::GuiPrivate)
 if(WIN32)
   target_link_libraries(prism_ui_core PRIVATE d3d11 winmm)
+endif()
+# Ableton Link, from the submodule (git submodule update --init --recursive).
+set(PRISM_LINK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native/link/vendor" CACHE PATH "Ableton Link's source")
+if(EXISTS "${PRISM_LINK_DIR}/include/ableton/Link.hpp" AND EXISTS "${PRISM_LINK_DIR}/modules/asio-standalone/asio/include/asio.hpp")
+  set(LINK_DEFINITIONS PRISM_HAS_LINK ASIO_STANDALONE)
+  if(WIN32)
+    list(APPEND LINK_DEFINITIONS LINK_PLATFORM_WINDOWS=1 _WIN32_WINNT=0x0A00)
+    target_link_libraries(prism_ui_core PRIVATE ws2_32 iphlpapi)
+  elseif(APPLE)
+    list(APPEND LINK_DEFINITIONS LINK_PLATFORM_MACOSX=1)
+  else()
+    list(APPEND LINK_DEFINITIONS LINK_PLATFORM_LINUX=1)
+  endif()
+  set_source_files_properties(src/link_session.cpp PROPERTIES SKIP_AUTOMOC ON COMPILE_DEFINITIONS "${LINK_DEFINITIONS}"
+    INCLUDE_DIRECTORIES "${PRISM_LINK_DIR}/include;${PRISM_LINK_DIR}/modules/asio-standalone/asio/include")
+  if(MSVC)
+    set_source_files_properties(src/link_session.cpp PROPERTIES COMPILE_OPTIONS "/bigobj;/W0")
+  endif()
+else()
+  message(STATUS "Ableton Link's source is missing: prism-ui is built without it")
 endif()
 target_compile_definitions(prism_ui_core PUBLIC
   PRISM_UI_VERSION="${PROJECT_VERSION}"

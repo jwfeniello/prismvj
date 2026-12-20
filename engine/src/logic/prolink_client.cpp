@@ -544,8 +544,7 @@ void ProLinkClient::start() {
 void ProLinkClient::stop() {
   running_ = false;
   if (worker_.joinable()) worker_.join();
-  for (auto& lookup : lookups_) if (lookup.joinable()) lookup.join();
-  lookups_.clear();
+  lookups_.join();
   for (auto& s : sockets_) if (s != -1) { closeSocket(static_cast<SocketHandle>(s)); s = -1; }
   std::lock_guard lock(mutex_);
   state_.setRunning(false);
@@ -571,7 +570,7 @@ void ProLinkClient::deliver(const ProLinkState::Events& events) {
     }
     if (event.kind == ProLinkState::Event::Lookup) {
       const Value request = event.body;
-      lookups_.emplace_back([this, request] {
+      lookups_.start([this, request] {
         Value track;
         std::string error;
         try {

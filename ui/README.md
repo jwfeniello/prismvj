@@ -6,11 +6,21 @@ It starts `prism-engine`, talks to it over the control pipe
 C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
 `serializeProject`, `Transport`).
 
-## Status: milestone 3A spike
+## Status
 
-- Main window: the program monitor and the layer inspector side by side over
-  the clip bank, in splitters that cannot collapse and whose proportions are
-  remembered (`QSettings`, organization `PrismVJ`, application `prism-ui`).
+- Main window, from the top: the menus; the clip bank; the crossfader and the
+  decks; the transport bar (beat, tempo with nudging and tapping, resync,
+  pause, undo, beat snap, blackout, output, record); then side by side the
+  output and preview monitors, the composition, layer or group, the selected
+  clip, and the browser (Files, Effects, Sources, Control) over a box that
+  explains what is under the pointer. The splitters between them cannot
+  collapse and are remembered (`QSettings`, organization `PrismVJ`,
+  application `prism-ui`); View → Reset layout puts them back.
+- Look (`theme.cpp`): one `QProxyStyle` draws every slider, button, box, tab
+  and scroll bar of the application in charcoal and mint, pink for sound; no
+  style sheets. The measures (88 px columns, 89 px layers, 23 px rows) are
+  checked by `layoutFollowsTheReference`. `rows.cpp` has the section heads,
+  rows and titles of the inspectors, `workspace.cpp` the bars and panels.
 - Program monitor: `monitor.subscribe { view: "program" }` at the preference's
   rate (15, 30 or 60 fps), through shared GPU textures where it can: a
   `QRhiWidget` on Direct3D 11 opens each `monitor.frame` handle on Qt's own
@@ -18,14 +28,32 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   falls back to the engine's CPU frame ring when the window is hidden or
   offscreen, the engine runs on WARP (its textures live on another adapter),
   or "Shared GPU textures" is off in Preferences.
-- Clip bank: layers top-down, the selected deck's clips; a click triggers a
-  clip through the C++ transport, an empty slot clears the layer; playing
-  clips are green.
+- Clip bank (`clip_grid.cpp`): the composition's row (clear, bypass, master,
+  speed) with the column heads, then a row per layer with its strip: eject,
+  bypass, solo, blend mode, the M, A and V faders, the crossfader bus, and
+  what plays with its position. A click on a picture triggers the clip
+  through the C++ transport, on its name selects it, and an empty slot
+  clears the layer; what plays is outlined. Groups have a row of their own
+  that folds. Clips, files, sources and effects can be dragged in.
+- Pictures of clips: `clip.preview` draws the thumbnails one at a time (again
+  when a clip's looks change) and the preview monitor, which shows the
+  selected clip 20 times a second, where it plays or else playing for
+  itself. Cameras, displays, Spout and NDI clips are never opened for a
+  picture. Sound is drawn over them, and behind the clip's playhead, from
+  `audio.waveform`.
+- Ableton Link (`link_session.cpp`, the LINK button): tempo and beat shared
+  with other programs, and with a right click starting and stopping too. Needs
+  the native/link/vendor submodule (or `-DPRISM_LINK_DIR`); without it the
+  button is hidden. The test uses a stand-in session, never the network.
+- Effect presets (`effect_presets.cpp`): "P." on an effect saves, applies and
+  deletes them; the browser lists them under their effect.
+- Movie decoding (Preferences): automatic, CPU or graphics card, passed to the
+  engine as `--video-decoder`.
 - Inspector: name, opacity, blend mode (from the catalog), bypass and solo of
   the selected layer. Edits go to the engine as one `project.patch` per
   display frame; a new or opened project, or a `project.resync`, sends
   `project.load`.
-- Deck tabs over the clip bank (switching is a patch; "+" adds a deck) and a
+- Deck tabs under the clip bank (switching is a patch; "+" adds a deck) and a
   layer header menu: add above or below, duplicate, move up or down, remove,
   through the composition port (`engine/src/logic/composition.cpp`).
 - Layer effects (3B): the inspector lists the selected layer's video effects
@@ -62,7 +90,23 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   return, cut), label colours, a picture of a clip, SMPTE transport (the
   timecode input is chosen in Preferences, as is the external audio input),
   and the cameras, displays, Spout and NDI senders live sources can show.
-- Sources (3B): a clip slot's context menu adds a generator source (the
+- Editing clips: cut, copy and paste (Ctrl+X, C, V, or the Clip menu) within and
+  across decks; a cut clip that plays goes on where it lands. Shift+click
+  selects a range in a layer, whose clips then take edits, copies and Delete
+  together. A clip on every deck is shown on each, over what the deck has: the
+  covered clip is a small picture in the corner that can be selected and
+  dragged out. Locked layers keep their clips. Clips that play while held stop
+  when the mouse lets go.
+- Masks: a picture over a clip, layer, group or the composition, inverted or
+  off, and the order of mask, effects and transform. A clip can leave out its
+  picture or sound, or take a sound file that gives it its length.
+- Number fields take sums ("1920/3", or "/2" of what is there); the arrows nudge,
+  with Shift ten steps.
+- An effect clicked in the browser shows over the composition in the preview
+  monitor before it is added. Dropped on an empty slot it makes an effect clip.
+- Composition → Play every clip: backwards, forwards or randomly, once or for
+  every clip from then on. Snapshots are added to the bottom layer.
+- Sources (3B): a clip slot's context menu imports media or an image sequence, and adds a generator source (the
   source browser: the catalog's sources by category, with search) to an empty
   slot, replaces a clip or removes it; each is a `set` patch on
   `layers/<id>/clips/<deck>/<column>`, and the playing clip stops first.
@@ -71,12 +115,12 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   (written beside the file, then renamed), a question before unsaved work
   goes, and a recovery copy in the profile that the next start offers when
   the last one did not close properly. The clip's File section replaces its file, and
-  File → Find missing media… looks for moved files by name.
+  Composition → Find missing media… looks for moved files by name.
 - Sending the composition over Spout and NDI® (Output menu, remembered).
 - Recording and snapshots (Output menu; Ctrl+R, Ctrl+Shift+P, the APC40's
   Record): into the folder, format and frame rate from Preferences. Closing
   the window completes a running recording first.
-- Files browser (3B), a dock under View: a folder's images and movies (other
+- Files browser (3B), the first tab of the browser: a folder's images and movies (other
   files hidden); double click or "Add to layer" puts the file in the selected
   layer's first empty slot. Every image and movie clip of the project goes to
   the engine with `media.prepare` after connecting and after loads or slot
@@ -102,7 +146,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   speed and an in/out bar; a dashboard dial's meter; or the spectrum an
   Audio Analysis animation follows, where dragging chooses the frequency
   range. Edits in the strip do not restart the animation.
-- Keyboard shortcuts (3B), a Shortcuts dock under View: choose a target (the
+- Keyboard shortcuts (3B), in the Control tab: choose a target (the
   composition's and the selected layer's parameters, column triggers, clearing
   a layer or everything) and a mode, press "Assign key", then the key. Keys
   then go through `logic::ShortcutEngine` (`engine/src/logic/shortcuts.cpp`,
@@ -126,11 +170,28 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   (`logic::applyOSC`, the port of `src/controls.js`: clip and column triggers,
   layer and composition parameters, selection), whose edits send the project
   whole. DMX frames drive DMX shortcuts.
-- Pro DJ Link panel (3B), a dock under View: joins the CDJ network through the
+- Pro DJ Link panel (3B), in the Control tab: joins the CDJ network through the
   engine (`prolink.start` with the chosen device number, `prolink.stop`) and
   lists its players from `prolink.state` events (state, BPM, pitch, beat in
   bar, playhead, track from the player's database, master/on air/sync), with
-  a beat indicator from `prolink.beat`.
+  a beat indicator from `prolink.beat`. `ProLinkFollow` (the port of
+  `followProLink`) takes the master's tempo and beat, and plays the clips that
+  tracks are mapped to ("Map track to selected clip"), at the track's position
+  and pitch. It joins again at the next start when it was joined.
+- DMX and OSC output, in the Control tab (`control_outputs.cpp`): the fixtures
+  of `project.dmx`, sampled and sent by the engine (`dmx.output`), and the
+  values of OSC shortcuts sent back to a controller. DMX is only ever turned
+  on by hand: opening a project sends nothing.
+- While a shortcut is learned, a click on a control chooses what it drives
+  (`MainWindow::shortcutTarget`); the list has the same targets. Below the
+  table: this one or the selected one, mode, range, invert and feedback, and
+  presets that keep all shortcuts for other projects.
+- Interface settings (Preferences): whether triggering selects the clip, the
+  volume controls, and a transport and transition beside each layer's strip
+  (off, as in the reference layout).
+- Project sections (`logic::registerProjectExtension`): the output setup, DMX
+  and track triggers are normalized and kept when a project is opened, saved,
+  undone or rebuilt. A section that is not registered is dropped.
 - ISF shaders (3B): the effect and source browsers import ISF `.fs` files
   or a folder (and its direct subfolders, as `electron/isf-library.cjs`
   reads them, with matching `.vs` files and the IMPORTED images inside the
@@ -164,7 +225,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   too. Audio effect stacks are the video ones with the catalog's 19 audio
   effects: add, remove, reorder, enable, parameters and their animation,
   sent as patches under `<owner>/audioEffects`.
-- Advanced Output editor (3B), Output → Advanced Output… (Ctrl+Shift+A):
+- Advanced Output editor (3B), Output → Advanced… (Ctrl+Shift+A):
   `output_editor.cpp`, after `src/output/editor.js`. A tree of screens with
   their slices and masks; the Input Selection stage (over the program
   monitor) and the Output Transformation stage, both in `output_stage.cpp`.
@@ -192,7 +253,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   `displays.changed`), which opens the output windows; one closed with
   Escape is reported. The Output Transformation stage shows the mapped
   picture (`output.preview`), and virtual screens can be slice sources.
-- HAP converter (3B), a dock under View: add movies, pick HAP, HAP Alpha,
+- HAP converter (3B), a window under PrismVJ → HAP Converter: add movies, pick HAP, HAP Alpha,
   HAP Q or automatic (HAP Alpha when a sampled frame is really transparent,
   as the Electron converter checks), source or custom size with fit, fill or
   stretch, frame rate, and where the files go (beside the source, a subfolder
@@ -207,7 +268,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   numbered still stands for its image sequence, played at a chosen rate. The
   selected file shows a picture at any position and a bar to convert only a
   part of it; sound can be kept as 16 or 24 bit at a chosen rate, or left out.
-- Controllers (3B), a dock under View: the Akai APC40 (first generation) and
+- Controllers (3B), in the Control tab: the Akai APC40 (first generation) and
   APC20 are found by name, put in host mode (SysEx, also in `midi_io.cpp`)
   and mapped to the clip bank, layers, crossfader and dashboard dials with
   their lights following, through `logic/apc_manager.cpp`
@@ -241,6 +302,18 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   test suites, makes the zip and uploads it as `prism-ui-preview-win-x64`.
 
 Not yet: MIDI on macOS and Linux (3B) and removing Electron (3C).
+
+## Measuring
+
+- `PRISM_UI_LATENCY=1 prism_ui_tests latency`: from a MIDI note to the frame with
+  its clip.
+- `PRISM_UI_SOAK_MINUTES=120 PRISM_UI_SOAK_MEDIA=<three 1080p movies> PRISM_UI_SOAK_LOG=<file.csv> prism_ui_tests soak`:
+  the stability run of docs/ACCEPTANCE.md, one line a minute. Nothing is shown
+  or heard. `PRISM_UI_SOAK_RECORD_EVERY=20` makes a recording every 20 seconds
+  instead of every 5 minutes. A run of 30 minutes or more fails when a frame is
+  late after the first minute, or when memory or handles keep growing.
+
+Both need `PRISM_ENGINE_PATH`.
 
 ## Build
 

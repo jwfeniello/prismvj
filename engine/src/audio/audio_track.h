@@ -25,6 +25,9 @@ class AudioTrack {
 
   std::size_t frames() const { return samples_.size() / 2; }
   double duration() const { return static_cast<double>(frames()) / kSampleRate; }
+  // The loudest sample of each of `buckets` equal parts, 0..255, against the
+  // loudest of the whole track (a waveform to draw).
+  std::vector<std::uint8_t> peaks(std::size_t buckets) const;
   // Linear interpolation between frames; silence outside the track.
   void read(double frame, float& left, float& right) const;
 

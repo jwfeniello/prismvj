@@ -20,13 +20,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: windows-latest
+    # Visual Studio 2022, as the native build uses; windows-latest has moved on to 2026.
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
-          # native/link/vendor (Ableton Link) carries the license files the release ships.
-          submodules: true
+          # native/link/vendor (Ableton Link, with its asio) for the Qt UI, and its license files for the release.
+          submodules: recursive
 
       - uses: actions/setup-node@v7
         with:
@@ -57,10 +58,11 @@ jobs:
       # have no GPU, so the engine renders on WARP.
       - name: Build and test the native engine
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # stop at the first failing command
           $build = Join-Path $env:RUNNER_TEMP 'pe'
           cmake -S engine -B $build -G "Visual Studio 17 2022" -A x64
           cmake --build $build --config Release --parallel
-          ctest --test-dir $build -C Release --output-on-failure
+          ctest --test-dir $build -C Release --output-on-failure --no-tests=error
           "PRISM_ENGINE_PATH=$build\Release\prism-engine.exe" >> $env:GITHUB_ENV
           "PRISM_ENGINE_ADAPTER=software" >> $env:GITHUB_ENV
         timeout-minutes: 30
@@ -78,6 +80,7 @@ jobs:
 
       - name: Build, test and install the Qt UI
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $ui = Join-Path $env:RUNNER_TEMP 'pui'
           $install = Join-Path $env:RUNNER_TEMP 'prism-ui'
           cmake -S ui -B $ui -G "Visual Studio 17 2022" -A x64 "-DPRISM_ENGINE_BINARY=$env:PRISM_ENGINE_PATH"
@@ -128,6 +131,7 @@ jobs:
       # files through the spec binding (Node-API, so Node's headers will do).
       - name: Build the spec binding
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           cd native/spec
           npx --yes node-gyp@11 rebuild
           Copy-Item build/Release/prism_spec.node ../../electron/native/
@@ -194,8 +198,8 @@ jobs:
       - name: Build and test the engine
         run: |
           cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release -DPRISM_GPU=OFF
-          cmake --build engine/build --parallel
-          ctest --test-dir engine/build --output-on-failure
+          cmake --build engine/build --parallel -- --keep-going
+          ctest --test-dir engine/build --output-on-failure --no-tests=error
 
       # The client addon uses only Node-API, so a build against Node's headers
       # loads in the tests the same way the Electron build loads in the app.

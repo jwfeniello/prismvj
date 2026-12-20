@@ -1,6 +1,7 @@
 #include "audio/audio_track.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <stdexcept>
 
@@ -126,6 +127,21 @@ void AudioTrack::read(double frame, float& left, float& right) const {
   constexpr float scale = 1.0f / 32768.0f;
   left = static_cast<float>((samples_[a] * (1 - t) + samples_[b] * t) * scale);
   right = static_cast<float>((samples_[a + 1] * (1 - t) + samples_[b + 1] * t) * scale);
+}
+
+std::vector<std::uint8_t> AudioTrack::peaks(std::size_t buckets) const {
+  std::vector<int> highest(buckets, 0);
+  const std::size_t count = frames();
+  if (!buckets || !count) return std::vector<std::uint8_t>(buckets, 0);
+  int loudest = 1;
+  for (std::size_t frame = 0; frame < count; ++frame) {
+    int& peak = highest[frame * buckets / count];
+    peak = std::max({peak, std::abs(static_cast<int>(samples_[2 * frame])), std::abs(static_cast<int>(samples_[2 * frame + 1]))});
+    loudest = std::max(loudest, peak);
+  }
+  std::vector<std::uint8_t> out(buckets);
+  for (std::size_t i = 0; i < buckets; ++i) out[i] = static_cast<std::uint8_t>(highest[i] * 255 / loudest);
+  return out;
 }
 
 }  // namespace prism::audio

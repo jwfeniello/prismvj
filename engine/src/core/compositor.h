@@ -105,10 +105,30 @@ class Compositor {
     std::string error;
   };
   const MediaImage* image(const std::string& key, const std::string& path);
+  // media.prepare for a still: its size, or null while it is being read (live
+  // rendering reads files on other threads). Throws when it cannot be read.
+  json::Value prepareImage(const std::string& key, const std::string& path);
+  // Files are read, probed and decoded away from the render thread: a large
+  // still or a slow drive must not stop the frames. Null until it is there;
+  // ask again. Test rendering reads them on the spot.
+ private:
+  struct Opening { std::shared_future<std::shared_ptr<void>> result; std::uint64_t asked = 0; };
+  std::map<std::string, Opening> openings_;  // by kind, key and path
+  template <class T, class Load> std::shared_ptr<T> opened(const std::string& name, Load load);
+  bool opening(const std::string& name) const { return openings_.count(name) > 0; }
+  // Closes what was read but not asked for again for 10 s: its clip was
+  // replaced or left meanwhile. A movie would keep its file and threads.
+  void forgetOpenings();
+  // Masks the project names, read before their clips first play.
+  std::vector<std::pair<std::string, std::string>> coming_;
+  void collectMasks();
+ public:
   // _pruneMedia(): above the limit (LiveEngine's maxMedia, default 64), the
   // least recently used media that is idle (not drawn in the last frame) is
   // freed, a clip's entries together.
   void setMaxMedia(std::size_t limit) { maxMedia_ = std::clamp<std::size_t>(limit, 1, 256); }
+  // Movies that FFmpeg decodes do so on the graphics card where it can.
+  void setHardwareVideo(bool on) { hardwareVideo_ = on; }
   std::size_t mediaCount() const { return images_.size() + videos_.size() + gifs_.size() + sequences_.size(); }
   void removeImage(const std::string& key);
   // Animated GIFs (GifPlayback), one decoder per voice like LiveEngine's media
@@ -205,12 +225,14 @@ class Compositor {
   gpu::Texture* canvasSource(const json::Value& clip, const SourceDefinition& definition, double time);
   // GPU-codec movies (HAP, DXV) by clip id: the demuxed index, the current
   // frame's planes and the RGBA texture they convert into.
+  bool hardwareVideo_ = false;
   struct Video {
     std::string path;
     std::unique_ptr<media::MediaFile> file;
     std::shared_ptr<media::FfmpegVideo> ffmpeg;  // other codecs, with PRISM_HAS_FFMPEG
     media::Movie movie;
     std::vector<std::unique_ptr<gpu::Texture>> planes;
+    std::string shape;  // of the planes of a YUV movie
     std::unique_ptr<gpu::Texture> texture;
     std::int64_t presented = -1, wantIndex = 0;
     double currentTime = 0;
@@ -224,15 +246,20 @@ class Compositor {
   gpu::Texture* videoSource(const json::Value& clip, double time, double position);
  public:
   // media.prepare for a movie: opens and demuxes it ({ width, height, frames,
-  // duration, codec }); throws on files the engine cannot play yet.
+  // duration, codec }); throws on files the engine cannot play yet. Null while
+  // it is being opened (also prepareSequence and prepareGif).
   json::Value prepareVideo(const std::string& id, const std::string& path);
   // media.prepare for a sound: its length; decoding starts on a worker.
   json::Value prepareAudio(const std::string& path);
-  void removeVideo(const std::string& id) { videos_.erase(id); sequences_.erase(id); }
+  void removeVideo(const std::string& id);
   // media.prepare for an image-sequence clip (a video clip with sequenceFps).
   json::Value prepareSequence(const std::string& id, const std::string& path, double fps);
  private:
   Video* openVideo(const std::string& id, const std::string& path);
+  static Video loadVideo(const std::string& path, bool hardware);  // any thread; never throws
+  // Ends a decoder away from the render thread: it finishes its frame first.
+  void retire(std::unique_ptr<media::FramePrefetcher> prefetch, std::shared_ptr<media::FfmpegVideo> ffmpeg = {}, std::unique_ptr<media::MediaFile> file = {});
+  std::vector<std::future<void>> retiring_;
   gpu::Texture* imageSource(const json::Value& clip, double time);
   // The SOURCE pass for a decoded media texture, and its fit size.
   gpu::Texture* drawMedia(const json::Value& clip, const gpu::Texture& texture, std::uint32_t width, std::uint32_t height, bool hasAlpha);
@@ -245,6 +272,7 @@ class Compositor {
     std::int64_t presented = -1, wantIndex = 0;
     bool hasAlpha = false, failed = false;
     std::string error;
+    std::unique_ptr<media::FramePrefetcher> prefetch;
   };
   std::map<std::string, Sequence> sequences_;
   Sequence* openSequence(const std::string& id, const std::string& path, double fps);
@@ -278,11 +306,13 @@ class Compositor {
     std::uint64_t sequence = 0, used = 0;
   };
   std::map<std::string, Live> lives_;
-  std::unique_ptr<gpu::Texture> clipPicture_;
+  std::unique_ptr<gpu::Texture> clipPicture_, effectInput_;
  public:
   // One clip of the project with its effects, as it is at `time` seconds,
   // without its layer; null while its media is still being read.
   const gpu::Texture* clipPicture(const std::string& clipId, double time, double now);
+  // The finished composition through one more effect (its preview), or null.
+  const gpu::Texture* effectPicture(const json::Value& effect);
  private:
   gpu::Texture* liveSource(const json::Value& clip, const SourceDefinition& definition);
   gpu::Texture* runIsf(const std::string& key, const json::Value& entry, const IsfSources& sources, const json::Value* params, double time, gpu::Texture* sizeFrom);

@@ -4,13 +4,16 @@
 // logic::ShortcutEngine through MainWindow.
 #pragma once
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QWidget>
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -22,13 +25,33 @@ namespace prism::ui {
 // from the physical key so Shift does not change it; "" when unknown.
 QString keyCode(const QKeyEvent* event);
 
+// Fills itself just before it opens: what can be assigned changes all the time.
+class TargetBox : public QComboBox {
+ public:
+  using QComboBox::QComboBox;
+  std::function<void()> fill;
+  void showPopup() override { if (fill) fill(); QComboBox::showPopup(); }
+};
+
 class ShortcutsPanel : public QWidget {
   Q_OBJECT
 
  public:
   explicit ShortcutsPanel(ProjectState& state, QWidget* parent = nullptr);
   void refresh();          // the table from project.shortcuts
-  void refreshTargets();   // the target list (follows the selected layer)
+  // The target list: the composition, the decks and columns, and the selected
+  // layer, its group and clip with their effects.
+  void refreshTargets();
+  // Chooses what the next input drives (a control that was clicked while learning).
+  void setTarget(const QString& path);
+  // The whole list kept under a name, for every project.
+  QStringList presets() const;
+  void savePreset(const QString& name);
+  bool loadPreset(const QString& name);
+  void deletePreset(const QString& name);
+  std::function<QString()> askPresetName;
+  QComboBox* presetBox() const { return presetBox_; }
+  QWidget* options() const { return options_; }
   bool capturing() const { return capturing_; }
   // While capturing: assigns the key to the chosen target. True when used.
   bool capture(const QString& code, bool shift, bool ctrl, bool alt);
@@ -54,13 +77,21 @@ class ShortcutsPanel : public QWidget {
  private:
   ProjectState& state_;
   QComboBox* source_;
-  QComboBox* target_;
+  TargetBox* target_;
   std::map<int, std::vector<std::uint8_t>> dmxLast_;
   void add(const json::Value& input);
   QComboBox* mode_;
   QPushButton* assign_;
   QPushButton* remove_;
   QLabel* hint_;
+  void showOptions();
+  void change(const char* field, const json::Value& value);  // of the chosen shortcut
+  QComboBox* presetBox_;
+  QWidget* options_;
+  QComboBox *targetMode_, *ownMode_;
+  QDoubleSpinBox *min_, *max_;
+  QCheckBox *invert_, *feedback_;
+  bool updating_ = false;
   QTableWidget* table_;
   bool capturing_ = false;
 };

@@ -31,7 +31,10 @@ QString FilesPanel::kindOf(const QString& path) {
 FilesPanel::FilesPanel(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("filesPanel"));
   auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
   auto* row = new QHBoxLayout();
+  row->setContentsMargins(6, 6, 6, 6);
   path_ = new QLineEdit(this);
   path_->setObjectName(QStringLiteral("filesFolder"));
   auto* browse = new QPushButton(tr("Folder…"), this);
@@ -41,18 +44,28 @@ FilesPanel::FilesPanel(QWidget* parent) : QWidget(parent) {
   model_ = new QFileSystemModel(this);
   model_->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
   QStringList filters;
-  for (const QString& suffix : kImages + kMovies) filters << QStringLiteral("*.") + suffix;
+  for (const QString& suffix : kImages + kMovies + kSounds) filters << QStringLiteral("*.") + suffix;
   model_->setNameFilters(filters);
   model_->setNameFilterDisables(false);  // hide other files instead of greying them
   view_ = new QTreeView(this);
   view_->setObjectName(QStringLiteral("filesView"));
   view_->setModel(model_);
+  view_->setFrameShape(QFrame::NoFrame);
+  view_->setDragEnabled(true);  // onto a clip slot
+  view_->setColumnHidden(1, true);  // size
+  view_->setColumnHidden(3, true);  // date
+  view_->setHeaderHidden(true);
+  view_->setIndentation(15);
   view_->setColumnHidden(2, true);  // type
   view_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   layout->addWidget(view_, 1);
   auto* add = new QPushButton(tr("Add to layer"), this);
   add->setObjectName(QStringLiteral("filesAdd"));
-  layout->addWidget(add);
+  auto* foot = new QHBoxLayout();
+  foot->setContentsMargins(6, 5, 6, 5);
+  foot->addWidget(add);
+  foot->addStretch(1);
+  layout->addLayout(foot);
 
   connect(view_, &QTreeView::doubleClicked, this, &FilesPanel::choose);
   connect(add, &QPushButton::clicked, this, [this] { choose(view_->currentIndex()); });
@@ -63,7 +76,9 @@ FilesPanel::FilesPanel(QWidget* parent) : QWidget(parent) {
     const QString folder = QFileDialog::getExistingDirectory(this, tr("Media folder"), this->folder(), options);
     if (!folder.isEmpty()) setFolder(folder);
   });
-  setFolder(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
+  // Automated runs never list the user's own files.
+  const QString scratch = qEnvironmentVariable("PRISM_TEST_DATA");
+  setFolder(scratch.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) : scratch);
 }
 
 void FilesPanel::setFolder(const QString& folder) {

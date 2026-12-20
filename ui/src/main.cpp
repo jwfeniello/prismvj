@@ -24,6 +24,7 @@
 #include "preferences.h"
 #include "project_state.h"
 #include "startup.h"
+#include "theme.h"
 
 namespace {
 QString firstExisting(const QStringList& candidates) {
@@ -38,6 +39,8 @@ int main(int argc, char** argv) {
   QApplication::setOrganizationName(QStringLiteral("PrismVJ"));
   QApplication::setApplicationName(QStringLiteral("prism-ui"));
   QApplication::setApplicationVersion(QStringLiteral(PRISM_UI_VERSION));
+
+  prism::ui::theme::apply(app);
 
   QCommandLineParser parser;
   parser.addHelpOption();
@@ -88,6 +91,7 @@ int main(int argc, char** argv) {
   options.binary = parser.isSet(engineOption) ? firstExisting({parser.value(engineOption)})
                                               : firstExisting({qEnvironmentVariable("PRISM_ENGINE_PATH"), preferences.enginePath, here + QLatin1Char('/') + exe});
   options.adapter = parser.isSet(adapterOption) ? parser.value(adapterOption) : preferences.adapter;
+  options.videoDecoder = preferences.videoDecoder;
   options.catalog = catalog;
 
   const bool visible = !automated && !parser.isSet(headlessOption);

@@ -26,6 +26,8 @@ class AudioControls : public QWidget {
   AudioControls(ProjectState& state, Owner owner, QWidget* parent = nullptr, const std::string& volumeKey = "volume", double maximum = 1);
   // The level meter under the sliders, shown on first use.
   LevelMeter* meter();
+  // Volume, pan and the meter; the effects stay, so none works unseen.
+  void setControlsShown(bool shown);
   void refresh();  // the sliders; effects()->refresh() rebuilds the stack
 
   QSlider* volume() const { return volume_; }
@@ -41,6 +43,9 @@ class AudioControls : public QWidget {
   QLabel *volumeValue_, *panValue_;
   EffectStack* effects_;
   LevelMeter* meter_;
+  class SectionHead* head_;
+  QWidget* form_;
+  bool shown_ = true, metered_ = false;
   bool updating_ = false;
 };
 

@@ -17,11 +17,14 @@
 
 #include "project_state.h"
 
-class QFormLayout;
+class QLabel;
 class QSlider;
 class QVBoxLayout;
 
 namespace prism::ui {
+
+class Rows;
+class SectionHead;
 
 class PropertyPanel : public QWidget {
   Q_OBJECT
@@ -32,15 +35,22 @@ class PropertyPanel : public QWidget {
   // Shows the owner's values, with new controls when it is another owner or
   // needs other ones.
   void refresh();
+  // Widgets shown between the sections: the sound of the owner, and what else
+  // belongs in its "Video" section (both stay the caller's to fill).
+  void embed(QWidget* audio, QWidget* video = nullptr);
   // Opens or closes a section ("playback", "transform", ...).
   void setSectionOpen(const std::string& key, bool open);
   // Asks for live.sources (cameras, displays, Spout and NDI senders).
   std::function<void(std::function<void(const json::Value&)>)> findLiveSources;
   double timecodeFps = 25;  // how offsets are written
+  // The peaks of a clip's sound, behind its playhead.
+  std::function<QByteArray(const QString& clipId)> waveform;
 
  signals:
   void problem(const QString& message);
   void relinkRequested(const QString& clipId);
+  void soundRequested(const QString& clipPath);  // a file to pair with the clip
+  void maskRequested(const QString& owner);      // a picture to mask it with
   void snapshotRequested(const QString& clipId);
   void crossfaderButton(char side, bool down);
 
@@ -51,7 +61,9 @@ class PropertyPanel : public QWidget {
   void rebuild(const json::Value& owner);
   void set(const std::string& key, const json::Value& value);
   // Rows of the section being filled.
-  void section(const QString& title, const std::string& key, bool open);
+  SectionHead* section(const QString& title, const std::string& key, bool open);
+  void audioSection();
+  void videoRows();
   void row(const QString& label, QWidget* control);
   void number(const std::string& key, const QString& label = {}, double unit = 1, const QString& suffix = {}, int decimals = -1);
   void toggle(const std::string& key, const QString& label, bool fallback = false);
@@ -59,6 +71,8 @@ class PropertyPanel : public QWidget {
   void blend(const std::string& key, const QString& label, bool transitions = false);
   void dimensions(bool flags);  // width and height overrides
   void transform(bool position);
+  void imageMask();
+  void mediaParts(const json::Value& clip);
   void dashboard();
   void clipPlayback(const json::Value& clip);
   void clipSource(const json::Value& clip);
@@ -73,8 +87,10 @@ class PropertyPanel : public QWidget {
   QVBoxLayout* layout_;
   QWidget* body_ = nullptr;
   QVBoxLayout* bodyLayout_ = nullptr;
-  QFormLayout* form_ = nullptr;
+  Rows* form_ = nullptr;
+  QWidget *audio_ = nullptr, *video_ = nullptr;
   QSlider* playhead_ = nullptr;
+  QLabel* time_ = nullptr;
   QTimer timer_;
   // Show the owner's current values in the controls.
   std::vector<std::function<void(const json::Value&)>> updates_;

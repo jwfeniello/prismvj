@@ -5,6 +5,9 @@
 #include "logic/model.h"
 #include "logic/registry.h"
 #include "logic/smpte.h"
+#include "logic/track_triggers.h"
+#include "output/dmx.h"
+#include "output/output_model.h"
 
 #include <algorithm>
 
@@ -15,6 +18,17 @@ std::string text(const json::Value* v) { return v && v->isString() ? v->asString
 }  // namespace
 
 ProjectState::ProjectState(QObject* parent) : QObject(parent) {
+  // The sections src/app.js registers: without them a project loses its outputs,
+  // fixtures and track triggers when it is opened, saved, undone or rebuilt.
+  static const bool registered = [] {
+    logic::registerProjectExtension("advancedOutput", [](const json::Value& value, const json::Value& project) {
+      return output::normalizeOutputConfig(value, json::Object{{"compositionWidth", *project.find("width")}, {"compositionHeight", *project.find("height")}});
+    });
+    logic::registerProjectExtension("dmx", [](const json::Value& value, const json::Value&) { return output::normalizeDmxConfig(value); });
+    logic::registerProjectExtension("trackTriggers", [](const json::Value& value, const json::Value&) { return logic::normalizeTrackTriggers(value); });
+    return true;
+  }();
+  (void)registered;
   historyTimer_.setSingleShot(true);
   historyTimer_.setInterval(250);
   connect(&historyTimer_, &QTimer::timeout, this, &ProjectState::commitHistory);
@@ -183,12 +197,62 @@ const json::Value* ProjectState::layer(const std::string& id) const {
   return nullptr;
 }
 
-const json::Value* ProjectState::clipAt(const json::Value& layer, int column) const {
+namespace {
+const json::Value* slotOf(const json::Value& layer, const std::string& deck, int column) {
   const json::Value* clips = layer.find("clips");
-  const json::Value* row = clips && clips->isObject() ? clips->find(selectedDeckId()) : nullptr;
+  const json::Value* row = clips && clips->isObject() ? clips->find(deck) : nullptr;
   if (!row || !row->isArray() || column < 0 || column >= static_cast<int>(row->asArray().size())) return nullptr;
   const json::Value& clip = row->asArray()[static_cast<std::size_t>(column)];
   return clip.isObject() ? &clip : nullptr;
+}
+bool isPersistent(const json::Value* clip) {
+  const json::Value* on = clip ? clip->find("persistent") : nullptr;
+  return on && on->isBool() && on->asBool();
+}
+}  // namespace
+
+// As visibleSlot() (logic/composition.cpp), without building values: the grid asks for every slot it paints.
+const json::Value* ProjectState::clipAt(const json::Value& layer, int column) const {
+  const json::Value* decks = project_.find("decks");
+  if (decks && decks->isArray())
+    for (const json::Value& deck : decks->asArray())
+      if (const json::Value* clip = slotOf(layer, text(deck.find("id")), column); isPersistent(clip)) return clip;
+  return slotOf(layer, selectedDeckId(), column);
+}
+
+const json::Value* ProjectState::coveredAt(const json::Value& layer, int column) const {
+  const json::Value *own = slotOf(layer, selectedDeckId(), column), *shown = clipAt(layer, column);
+  return own && own != shown ? own : nullptr;
+}
+
+std::string ProjectState::deckOf(const std::string& layerId, const std::string& clipId) const {
+  const json::Value* owner = layer(layerId);
+  const json::Value* clips = owner ? owner->find("clips") : nullptr;
+  if (!clips || !clips->isObject() || clipId.empty()) return {};
+  const auto has = [&](const std::string& deck) {
+    const json::Value* row = clips->find(deck);
+    if (row && row->isArray()) for (const json::Value& clip : row->asArray()) if (clip.isObject() && text(clip.find("id")) == clipId) return true;
+    return false;
+  };
+  if (has(selectedDeckId())) return selectedDeckId();
+  for (const auto& [deck, row] : clips->asObject()) { (void)row; if (has(deck)) return deck; }
+  return {};
+}
+
+std::string ProjectState::clipPath(const std::string& layerId, const std::string& clipId) const {
+  const std::string deck = deckOf(layerId, clipId);
+  return layerPath(layerId) + "/clips/" + (deck.empty() ? selectedDeckId() : deck) + "/" + clipId;
+}
+
+bool ProjectState::isSelected(const std::string& clipId) const {
+  return !clipId.empty() && (clipId == selectedClipId || std::find(selectedClips.begin(), selectedClips.end(), clipId) != selectedClips.end());
+}
+
+void ProjectState::selectRange(const std::string& layerId, int from, int to) {
+  selectedClips.clear();
+  const json::Value* owner = layer(layerId);
+  for (int column = std::min(from, to); owner && column <= std::max(from, to); ++column)
+    if (const json::Value* clip = clipAt(*owner, column)) selectedClips.push_back(text(clip->find("id")));
 }
 
 void ProjectState::bind() {
@@ -196,9 +260,11 @@ void ProjectState::bind() {
   replaced_ = false;
 }
 
-void ProjectState::trigger(const std::string& layerId, const std::string& clipId, double now, const std::string& inputId) {
+void ProjectState::trigger(const std::string& layerId, const std::string& clipId, double now, const std::string& inputId, const std::string& destination) {
   bind();
-  transport_.triggerRouted(layerId, clipId, now, inputId.empty() ? json::Object{} : json::Object{{"inputId", inputId}});
+  json::Object options{{"selectedLayerId", destination.empty() ? selectedLayerId.toStdString() : destination}};
+  if (!inputId.empty()) options["inputId"] = inputId;
+  transport_.triggerRouted(layerId, clipId, now, options);
   emit playbackChanged();
 }
 
@@ -217,7 +283,12 @@ void ProjectState::triggerColumn(int column, double now, const std::string& inpu
     // A clip that ignores columns also keeps playing through them.
     const std::string active = activeClip(layerId);
     if (ignores(active.empty() ? nullptr : this->clip(layerId, active))) continue;
-    trigger(layerId, text(clip->find("id")), now, inputId);
+    // A column plays each clip on its own layer, whatever the clip's target is.
+    bind();
+    json::Object options{{"target", "own"}};
+    if (!inputId.empty()) options["inputId"] = inputId;
+    transport_.triggerRouted(layerId, text(clip->find("id")), now, options);
+    emit playbackChanged();
   }
 }
 
@@ -247,6 +318,12 @@ json::Value ProjectState::layerState(const std::string& layerId) {
 void ProjectState::resync(double now) {
   bind();
   transport_.resync(now);
+}
+
+void ProjectState::syncBeat(double beat, double now) {
+  bind();
+  const json::Value bar(4);
+  transport_.syncBeat(beat, &bar, now);
 }
 
 void ProjectState::stopLayer(const std::string& layerId) {
@@ -369,6 +446,123 @@ void ProjectState::setGroupValue(const std::string& groupId, const std::string& 
 QString ProjectState::addDeck() {
   return structural([&] { logic::addDeck(project_, nullptr, nullptr); return std::string(); });
 }
+QString ProjectState::removeDeck(const std::string& deckId) {
+  return structural([&] { logic::removeDeck(project_, json::Value(deckId)); return std::string(); });
+}
+
+QString ProjectState::renameDeck(const std::string& deckId, const QString& name) {
+  return structural([&] { const json::Value value(name.toStdString()); logic::renameDeck(project_, json::Value(deckId), &value); return std::string(); });
+}
+
+QString ProjectState::moveDeck(const std::string& deckId, int index) {
+  return structural([&] { logic::moveDeck(project_, json::Value(deckId), json::Value(index)); return std::string(); });
+}
+
+QString ProjectState::setDirection(const std::string& mode, bool pin) {
+  return structural([&] {
+    bind();
+    const json::Value* pinned = project_.find("directionPin");
+    if (pin && pinned && pinned->isString() && pinned->asString() == mode) (*json::mutableObject(project_))["directionPin"] = json::Value();
+    else transport_.setGlobalDirection(mode, pin);
+    return std::string();
+  });
+}
+
+bool ProjectState::copyClips(bool cut) {
+  std::vector<std::string> ids = selectedClips;
+  if (ids.empty() && !selectedClipId.empty()) ids.push_back(selectedClipId);
+  struct Found { json::Value slot; int layer, column; };
+  std::vector<Found> found;
+  for (const std::string& id : ids) {
+    const json::Value slot = logic::findClipSlot(project_, json::Value(id));
+    if (slot.isObject()) found.push_back({slot, layerIndex(text(slot.find("layerId"))), static_cast<int>(slot.find("column")->asNumber())});
+  }
+  if (found.empty()) return false;
+  int bottom = found.front().layer, left = found.front().column;
+  for (const Found& item : found) { bottom = std::min(bottom, item.layer); left = std::min(left, item.column); }
+  json::Array items;
+  for (const Found& item : found) items.push_back(json::Object{{"layer", item.layer - bottom}, {"column", item.column - left}, {"data", logic::copyClip(project_, item.slot, cut ? "cut" : "copy")}});
+  clipboard_ = items;
+  return true;
+}
+
+QString ProjectState::pasteClips(const std::string& layerId, int column) {
+  if (!canPaste()) return tr("Copy or cut a clip first.");
+  const int base = layerIndex(layerId);
+  const json::Value* layers = project_.find("layers");
+  std::vector<json::Value> targets;
+  for (const json::Value& item : clipboard_.asArray()) {
+    const auto at = static_cast<std::size_t>(base + static_cast<int>(item.find("layer")->asNumber()));
+    if (base < 0 || !layers || at >= layers->asArray().size()) return tr("There is no layer for every clip above this one.");
+    targets.push_back(json::Object{{"layerId", *layers->asArray()[at].find("id")}, {"deckId", selectedDeckId()}, {"column", column + item.find("column")->asNumber()}});
+  }
+  const auto paste = [&](json::Value& project, json::Value& clipboard) {
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < targets.size(); ++i) ids.push_back(logic::pasteClip(project, targets[i], *const_cast<json::Value*>((*json::mutableArray(clipboard))[i].find("data"))));
+    return ids;
+  };
+  // All of them or none: tried on a copy first.
+  try {
+    json::Value trial = json::parse(json::serialize(project_)), items = json::parse(json::serialize(clipboard_));
+    paste(trial, items);
+  } catch (const std::exception& problem) {
+    return QString::fromUtf8(problem.what());
+  }
+  std::vector<std::string> playing, pasted;
+  for (const json::Value* layer : layersTopDown()) if (const std::string id = activeClip(text(layer->find("id"))); !id.empty()) playing.push_back(id);
+  const QString error = structural([&] {
+    pasted = paste(project_, clipboard_);
+    // A clip that was playing goes on where it is now.
+    for (const std::string& id : playing) {
+      const json::Value slot = logic::findClipSlot(project_, json::Value(id));
+      json::Value* owner = slot.isObject() ? resolveMutable("layers/" + text(slot.find("layerId"))) : nullptr;
+      const json::Value* active = owner ? owner->find("activeClipId") : nullptr;
+      if (owner && (!active || !active->isString())) (*json::mutableObject(*owner))["activeClipId"] = id;
+    }
+    return std::string();
+  });
+  if (error.isEmpty()) { selectedLayerId = QString::fromStdString(layerId); selectedClipId = pasted.empty() ? std::string() : pasted.front(); selectedClips = pasted; emit slotsChanged(); }
+  return error;
+}
+
+void ProjectState::removeClips() {
+  std::vector<std::string> ids = selectedClips;
+  if (ids.empty() && !selectedClipId.empty()) ids.push_back(selectedClipId);
+  const std::string layerId = selectedLayerId.toStdString();
+  for (const std::string& id : ids)
+    if (const json::Value* owner = layer(layerId))
+      for (int column = 0; column < columns(); ++column)
+        if (const json::Value* clip = clipAt(*owner, column); clip && text(clip->find("id")) == id) { removeClip(layerId, column); break; }
+  selectedClips.clear();
+  selectedClipId.clear();
+  emit slotsChanged();
+}
+
+QString ProjectState::insertColumn(int index) {
+  return structural([&] { const json::Value at(index); logic::insertColumn(project_, &at); return std::string(); });
+}
+
+QString ProjectState::removeColumn(int index) {
+  return structural([&] { logic::removeColumn(project_, json::Value(index)); return std::string(); });
+}
+
+QString ProjectState::clearLayerClips(const std::string& layerId) {
+  return structural([&] { logic::clearLayerClips(project_, json::Value(layerId)); return std::string(); });
+}
+
+QString ProjectState::moveClip(const std::string& clipId, const std::string& layerId, int column, bool copy) {
+  const json::Value from = logic::findClipSlot(project_, json::Value(clipId));
+  if (!from.isObject()) return tr("That clip is gone.");
+  const json::Value to = json::Object{{"layerId", layerId}, {"deckId", selectedDeckId()}, {"column", column}};
+  return structural([&] {
+    if (copy) {
+      json::Value clipboard = logic::copyClip(project_, from);
+      logic::pasteClip(project_, to, clipboard);
+    } else logic::moveClip(project_, from, to, true);
+    return std::string();
+  });
+}
+
 QString ProjectState::addLayer(int index) {
   return structural([&] {
     const json::Value at(index);
@@ -416,11 +610,58 @@ void ProjectState::setSlot(const std::string& layerId, int column, const json::V
   emit edited();
 }
 
+bool ProjectState::editable(const std::string& layerId, int column, QString* error) const {
+  const json::Value* owner = layer(layerId);
+  const json::Value* locked = owner ? owner->find("locked") : nullptr;
+  QString problem;
+  if (locked && locked->isBool() && locked->asBool()) problem = tr("%1 is locked. Unlock it in the layer panel to change its content.").arg(QString::fromStdString(text(owner->find("name"))));
+  else if (owner && clipAt(*owner, column) && isPersistent(clipAt(*owner, column)) && clipAt(*owner, column) != slotOf(*owner, selectedDeckId(), column))
+    problem = tr("This slot is covered by a clip that is on every deck. Choose another slot.");
+  if (problem.isEmpty()) return true;
+  if (error) *error = problem;
+  return false;
+}
+
+std::string ProjectState::placeEffectClip(const std::string& layerId, int column, QString* error) {
+  if (!slotsOf(layerId) || column < 0 || column >= columns()) { if (error) *error = tr("Choose a clip slot first."); return {}; }
+  if (!editable(layerId, column, error)) return {};
+  const json::Value kind("effect");
+  const json::Value options = json::Object{{"name", tr("Effect clip").toStdString()}};
+  const json::Value clip = logic::createClip(&kind, &options);
+  setSlot(layerId, column, clip);
+  return text(clip.find("id"));
+}
+
+void ProjectState::pairAudio(const std::string& path, const std::string& file, double duration) {
+  const json::Value* clip = resolve(path);
+  if (!clip || !clip->isObject()) return;
+  const auto number = [&](const char* key) { const json::Value* v = clip->find(key); return v && v->isNumber() ? v->asNumber() : 0.0; };
+  const double own = number("videoDuration") > 0 ? number("videoDuration") : number("duration");
+  const std::string kind = text(clip->find("kind")), id = text(clip->find("id"));
+  if (file.empty()) {
+    setOwnerValue(path, "audio", json::Value());
+    setOwnerValue(path, "duration", own);
+    setOwnerValue(path, "useAudio", kind == "video" || kind == "audio");
+  } else {
+    setOwnerValue(path, "videoDuration", own);
+    setOwnerValue(path, "audio", json::Object{{"id", id + "-sound-" + std::to_string(std::hash<std::string>{}(file) % 1000000)}, {"path", file}, {"url", ""}, {"duration", duration}});
+    setOwnerValue(path, "duration", duration);
+    setOwnerValue(path, "useAudio", true);
+  }
+  emit slotsChanged();
+}
+
+void ProjectState::setMask(const std::string& owner, const std::string& file) {
+  setOwnerValue(owner, "mask", file.empty() ? json::Value()
+                                            : json::Value(json::Object{{"id", "mask-" + std::to_string(std::hash<std::string>{}(file + owner) % 100000000)}, {"path", file}, {"url", ""}, {"enabled", true}, {"invert", false}}));
+}
+
 std::string ProjectState::placeSource(const std::string& layerId, int column, const std::string& sourceId, QString* error) {
   const json::Value* definition = logic::Registry::instance().definition(logic::Registry::Kind::Source, sourceId);
   auto fail = [&](const QString& message) { if (error) *error = message; return std::string(); };
   if (!definition) return fail(tr("That source is not available."));
   if (!slotsOf(layerId) || column < 0 || column >= columns()) return fail(tr("Choose a clip slot first."));
+  if (!editable(layerId, column, error)) return {};
   const json::Value kind("source");
   const json::Value options = json::Object{{"name", *definition->find("name")}, {"source", sourceId}};
   const json::Value clip = logic::createClip(&kind, &options);
@@ -458,12 +699,15 @@ void ProjectState::setMediaInfo(const std::string& clipId, const json::Value& in
   }
 }
 
-std::string ProjectState::placeMedia(const std::string& layerId, int column, const std::string& kind, const std::string& path, const std::string& name, QString* error) {
+std::string ProjectState::placeMedia(const std::string& layerId, int column, const std::string& kind, const std::string& path, const std::string& name, QString* error, double sequenceFps) {
   auto fail = [&](const QString& message) { if (error) *error = message; return std::string(); };
   if (kind != "image" && kind != "video" && kind != "audio") return fail(tr("That file is not an image, a movie or a sound."));
   if (!slotsOf(layerId) || column < 0 || column >= columns()) return fail(tr("This layer has no empty slot. Add a deck or clear a slot."));
+  if (!editable(layerId, column, error)) return {};
   const json::Value kindValue(kind);
-  const json::Value options = json::Object{{"name", name}, {"path", path}};
+  json::Object described{{"name", name}, {"path", path}};
+  if (sequenceFps > 0) described["sequenceFps"] = sequenceFps;
+  const json::Value options = described;
   const json::Value clip = logic::createClip(&kindValue, &options);
   setSlot(layerId, column, clip);
   return text(clip.find("id"));
@@ -489,7 +733,11 @@ std::vector<json::Value> ProjectState::mediaClips() const {
       for (const json::Value& clip : row.asArray()) {
         const std::string kind = text(clip.find("kind")), path = text(clip.find("path"));
         if ((kind == "image" || kind == "video" || kind == "audio") && !path.empty())
-          out.push_back(json::Object{{"id", text(clip.find("id"))}, {"kind", kind}, {"path", path}, {"name", text(clip.find("name"))}});
+        {
+          json::Object item{{"id", text(clip.find("id"))}, {"kind", kind}, {"path", path}, {"name", text(clip.find("name"))}};
+          if (const json::Value* fps = clip.find("sequenceFps"); fps && fps->isNumber() && fps->asNumber() > 0) item["sequenceFps"] = *fps;
+          out.push_back(item);
+        }
       }
     }
   }
@@ -497,6 +745,20 @@ std::vector<json::Value> ProjectState::mediaClips() const {
 }
 
 void ProjectState::removeClip(const std::string& layerId, int column) {
+  // One that is on every deck is stored in another one, perhaps.
+  const json::Value* owner = layer(layerId);
+  const json::Value* shown = owner ? clipAt(*owner, column) : nullptr;
+  if (!shown || !editable(layerId, -1, nullptr)) return;
+  if (const std::string id = text(shown->find("id")), deck = deckOf(layerId, id); deck != selectedDeckId()) {
+    if (activeClip(layerId) == id) stopLayer(layerId);
+    structural([&] {
+      json::Value* row = resolveMutable("layers/" + layerId + "/clips/" + deck);
+      if (row && row->isArray()) for (json::Value& clip : *json::mutableArray(*row)) if (clip.isObject() && text(clip.find("id")) == id) clip = json::Value();
+      return std::string();
+    });
+    emit slotsChanged();
+    return;
+  }
   json::Array* row = slotsOf(layerId);
   if (!row || column < 0 || column >= static_cast<int>(row->size()) || !(*row)[static_cast<std::size_t>(column)].isObject()) return;
   setSlot(layerId, column, json::Value());
@@ -731,7 +993,7 @@ void ProjectState::setShortcuts(const json::Array& shortcuts) {
 }
 
 std::vector<logic::ShortcutAction> ProjectState::handleKey(const QString& code, bool shift, bool ctrl, bool alt, bool down, bool repeat, bool* handled) {
-  const logic::ShortcutSelection selection{selectedLayerId.toStdString(), selectedClipId, ""};
+  const logic::ShortcutSelection selection = this->selection();
   const auto outcome = shortcuts_.handleKey(project_, code.toStdString(), shift, ctrl, alt, down, repeat, selection, std::to_string(++keyCount_));
   if (handled) *handled = outcome.handled;
   for (const auto& write : outcome.writes) ops_.push_back(json::Object{{"op", "set"}, {"path", write.patchPath}, {"value", write.value}});
@@ -874,21 +1136,21 @@ void ProjectState::queueWrites(const logic::ShortcutOutcome& outcome) {
 }
 
 std::vector<logic::ShortcutAction> ProjectState::handleOsc(const std::string& address, const json::Value& args, bool* handled) {
-  const auto outcome = shortcuts_.handleOsc(project_, address, args, logic::ShortcutSelection{selectedLayerId.toStdString(), selectedClipId, ""});
+  const auto outcome = shortcuts_.handleOsc(project_, address, args, selection());
   if (handled) *handled = outcome.handled;
   queueWrites(outcome);
   return outcome.actions;
 }
 
 std::vector<logic::ShortcutAction> ProjectState::handleMidi(const std::vector<std::uint8_t>& data, const std::string& device, bool* handled) {
-  const auto outcome = shortcuts_.handleMidi(project_, data, device, logic::ShortcutSelection{selectedLayerId.toStdString(), selectedClipId, ""});
+  const auto outcome = shortcuts_.handleMidi(project_, data, device, selection());
   if (handled) *handled = outcome.handled;
   queueWrites(outcome);
   return outcome.actions;
 }
 
 std::vector<logic::ShortcutEngine::Feedback> ProjectState::midiFeedback(const std::function<bool(const std::string&)>& actionState) {
-  return shortcuts_.feedback(project_, logic::ShortcutSelection{selectedLayerId.toStdString(), selectedClipId, ""}, actionState);
+  return shortcuts_.feedback(project_, selection(), actionState);
 }
 
 void ProjectState::setCompositionValue(const std::string& key, const json::Value& value) {
@@ -898,7 +1160,7 @@ void ProjectState::setCompositionValue(const std::string& key, const json::Value
 }
 
 std::vector<logic::ShortcutAction> ProjectState::handleDmx(int universe, const std::vector<std::uint8_t>& data) {
-  const auto outcome = shortcuts_.handleDmx(project_, universe, data, logic::ShortcutSelection{selectedLayerId.toStdString(), selectedClipId, ""});
+  const auto outcome = shortcuts_.handleDmx(project_, universe, data, selection());
   queueWrites(outcome);
   return outcome.actions;
 }

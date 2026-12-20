@@ -38,6 +38,11 @@ copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE'));
 copy(path.join(root, 'ui', 'licenses', 'Qt-NOTICE.txt'), 'Qt-NOTICE.txt');
 // Notices for code PrismVJ adapts (Spout, NDI, prolink-connect).
 for (const file of readdirSync(path.join(root, 'licenses'))) copy(path.join(root, 'licenses', file), file);
+// Ableton Link and the asio it brings, in prism-ui.
+const link = path.join(process.env.PRISM_LINK_DIR || path.join(root, 'native', 'link', 'vendor'));
+copy(path.join(link, 'LICENSE.md'), 'AbletonLink-LICENSE.md');
+copy(path.join(link, 'GNU-GPL-v2.0.md'), 'AbletonLink-GNU-GPL-v2.0.md');
+copy(path.join(link, 'modules', 'asio-standalone', 'asio', 'LICENSE_1_0.txt'), 'asio-LICENSE_1_0.txt');
 // FFmpeg, when the engine was built with it (its DLLs are in the folder).
 if (readdirSync(folder).some(file => /^avcodec-\d+\.dll$/i.test(file))) {
   const ffmpeg = [ffmpegArg, process.env.PRISM_FFMPEG_DIR].filter(Boolean).find(dir => existsSync(path.join(dir, 'LICENSE.txt')));

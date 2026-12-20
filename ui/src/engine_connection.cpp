@@ -46,6 +46,7 @@ bool EngineConnection::start(const Options& options, QString* error, int timeout
   if (options.hiddenOutputs || !qEnvironmentVariableIsEmpty("PRISM_UI_TEST")) args << QStringLiteral("--hidden-outputs");
   if (options.testMode) args << QStringLiteral("--test-mode");
   if (!options.adapter.isEmpty()) args << QStringLiteral("--adapter") << options.adapter;
+  if (!options.videoDecoder.isEmpty()) args << QStringLiteral("--video-decoder") << options.videoDecoder;
   if (!options.shaderCache.isEmpty()) args << QStringLiteral("--shader-cache") << options.shaderCache;
   if (!options.catalog.isEmpty()) args << QStringLiteral("--catalog") << options.catalog;
   process_.setProgram(options.binary);

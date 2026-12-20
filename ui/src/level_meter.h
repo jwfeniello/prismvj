@@ -15,8 +15,8 @@ class LevelMeter : public QWidget {
   void setLevels(const float peak[2], const float rms[2]);
   void clear();
   double peakDb(int channel) const { return peak_[channel]; }
-  QSize sizeHint() const override { return {120, 10}; }
-  QSize minimumSizeHint() const override { return {40, 10}; }
+  QSize sizeHint() const override { return {120, 8}; }
+  QSize minimumSizeHint() const override { return {40, 8}; }
 
  protected:
   void paintEvent(QPaintEvent*) override;

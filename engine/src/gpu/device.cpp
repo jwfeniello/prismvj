@@ -1,5 +1,6 @@
 #include "gpu/device.h"
 
+#include <array>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -57,6 +58,17 @@ struct Device::Impl {
   RefCntAutoPtr<IRenderDevice> device;
   RefCntAutoPtr<IDeviceContext> context;
   std::unique_ptr<Texture> blank;  // bound to declared textures the caller left out
+  // GPU timing: queries in a ring, read when the GPU has got there.
+  struct Timer { RefCntAutoPtr<ID3D11Query> disjoint, from, to; bool waiting = false; };
+  std::array<Timer, 8> timers;
+  std::size_t timer = 0;
+  bool timing = false;
+  double gpuMs = 0;
+
+  ID3D11DeviceContext* native() {
+    RefCntAutoPtr<IDeviceContextD3D11> d3d(context, IID_DeviceContextD3D11);
+    return d3d ? d3d->GetD3D11DeviceContext() : nullptr;
+  }
 };
 
 Texture::Texture(std::unique_ptr<Impl> impl, std::uint32_t width, std::uint32_t height) : impl_(std::move(impl)), width_(width), height_(height) {}
@@ -121,18 +133,17 @@ std::unique_ptr<Texture> Device::createTexture(std::uint32_t width, std::uint32_
   desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
   desc.Usage = USAGE_DEFAULT;
   if (wide && pixels) throw std::runtime_error("Float textures start cleared; upload RGBA8 pixels only.");
-  std::vector<std::uint8_t> zeros;
-  if (!pixels) {
-    zeros.assign(static_cast<std::size_t>(width) * height * (wide ? 8 : 4), 0);
-    pixels = zeros.data();
-  }
   TextureSubResData level{pixels, static_cast<Uint64>(width) * (wide ? 8 : 4)};
   TextureData data{&level, 1};
   auto impl = std::make_unique<Texture::Impl>();
   impl->format = desc.Format;
-  impl_->device->CreateTexture(desc, &data, &impl->texture);
+  impl_->device->CreateTexture(desc, pixels ? &data : nullptr, &impl->texture);
   if (!impl->texture) throw std::runtime_error("Could not create a texture.");
-  return std::unique_ptr<Texture>(new Texture(std::move(impl), width, height));
+  auto texture = std::unique_ptr<Texture>(new Texture(std::move(impl), width, height));
+  // Cleared by the GPU: uploading zeros held a live frame up for 70 ms when a
+  // 3440x1440 output opened.
+  if (!pixels) clear(*texture);
+  return texture;
 }
 
 namespace {
@@ -198,14 +209,27 @@ std::unique_ptr<Texture> Device::createCompressedTexture(const std::string& form
   desc.Height = height;
   desc.Format = kind->second.format;
   desc.BindFlags = BIND_SHADER_RESOURCE;
-  desc.Usage = USAGE_IMMUTABLE;
-  TextureSubResData level{blocks, static_cast<Uint64>(pitch)};
-  TextureData data{&level, 1};
+  desc.Usage = USAGE_DEFAULT;
   auto impl = std::make_unique<Texture::Impl>();
   impl->format = desc.Format;
-  impl_->device->CreateTexture(desc, &data, &impl->texture);
+  impl_->device->CreateTexture(desc, nullptr, &impl->texture);
   if (!impl->texture) throw std::runtime_error("Could not create a compressed texture.");
-  return std::unique_ptr<Texture>(new Texture(std::move(impl), width, height));
+  auto texture = std::unique_ptr<Texture>(new Texture(std::move(impl), width, height));
+  updateCompressed(*texture, blocks);
+  return texture;
+}
+
+void Device::updateCompressed(Texture& texture, const std::uint8_t* blocks) {
+  const TEXTURE_FORMAT format = texture.impl_->format;
+  const Uint64 blockBytes = format == TEX_FORMAT_BC1_UNORM || format == TEX_FORMAT_BC4_UNORM ? 8 : 16;
+  Box region{0, texture.width(), 0, texture.height()};
+  TextureSubResData data{blocks, texture.width() / 4 * blockBytes};
+  impl_->context->UpdateTexture(texture.impl_->texture, 0, 0, region, data, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+}
+
+void Device::fill(std::unique_ptr<Texture>& slot, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels) {
+  if (!slot || slot->width() != width || slot->height() != height || slot->impl_->format != TEX_FORMAT_RGBA8_UNORM) slot = createTexture(width, height);
+  update(*slot, pixels);
 }
 
 std::unique_ptr<Program> Device::createProgram(const std::string& vertexGlsl, const std::string& fragmentGlsl, Filter filter, Blend blend) {
@@ -425,6 +449,80 @@ void Device::update(Texture& texture, const std::uint8_t* pixels) {
   TextureSubResData data{pixels, static_cast<Uint64>(texture.width()) * 4};
   impl_->context->UpdateTexture(texture.impl_->texture, 0, 0, region, data, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 }
+
+namespace {
+std::uint32_t planeTexel(TEXTURE_FORMAT format) { return format == TEX_FORMAT_R8_UNORM ? 1 : format == TEX_FORMAT_RG16_UNORM ? 4 : 2; }
+}  // namespace
+
+std::unique_ptr<Texture> Device::createPlane(const std::string& format, std::uint32_t width, std::uint32_t height, const std::uint8_t* texels) {
+  static const std::map<std::string, TEXTURE_FORMAT> formats{{"r8", TEX_FORMAT_R8_UNORM}, {"r16", TEX_FORMAT_R16_UNORM}, {"rg8", TEX_FORMAT_RG8_UNORM}, {"rg16", TEX_FORMAT_RG16_UNORM}};
+  const auto kind = formats.find(format);
+  if (kind == formats.end()) throw std::runtime_error("Unsupported plane format " + format + ".");
+  if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Texture size must be 1 to 16384 pixels per side.");
+  TextureDesc desc;
+  desc.Name = "prism video plane";
+  desc.Type = RESOURCE_DIM_TEX_2D;
+  desc.Width = width;
+  desc.Height = height;
+  desc.Format = kind->second;
+  desc.BindFlags = BIND_SHADER_RESOURCE;
+  desc.Usage = USAGE_DEFAULT;
+  auto impl = std::make_unique<Texture::Impl>();
+  impl->format = desc.Format;
+  impl_->device->CreateTexture(desc, nullptr, &impl->texture);
+  if (!impl->texture) throw std::runtime_error("Could not create a video plane.");
+  auto plane = std::unique_ptr<Texture>(new Texture(std::move(impl), width, height));
+  updatePlane(*plane, texels);
+  return plane;
+}
+
+void Device::updatePlane(Texture& plane, const std::uint8_t* texels) {
+  Box region{0, plane.width(), 0, plane.height()};
+  TextureSubResData data{texels, static_cast<Uint64>(plane.width()) * planeTexel(plane.impl_->format)};
+  impl_->context->UpdateTexture(plane.impl_->texture, 0, 0, region, data, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+}
+
+void Device::beginTiming() {
+  Impl& d = *impl_;
+  ID3D11DeviceContext* context = d.native();
+  if (!context) return;
+  // Results that are in, oldest first.
+  for (std::size_t i = 0; i < d.timers.size(); ++i) {
+    Impl::Timer& timer = d.timers[(d.timer + i) % d.timers.size()];
+    if (!timer.waiting) continue;
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+    UINT64 from = 0, to = 0;
+    if (context->GetData(timer.disjoint, &clock, sizeof clock, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK || context->GetData(timer.from, &from, sizeof from, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+        context->GetData(timer.to, &to, sizeof to, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) break;
+    timer.waiting = false;
+    if (!clock.Disjoint && clock.Frequency && to >= from) d.gpuMs = static_cast<double>(to - from) * 1000 / static_cast<double>(clock.Frequency);
+  }
+  Impl::Timer& timer = d.timers[d.timer];
+  if (timer.waiting) return;  // the GPU is eight frames behind
+  if (!timer.disjoint) {
+    RefCntAutoPtr<IRenderDeviceD3D11> d3d(d.device, IID_RenderDeviceD3D11);
+    ID3D11Device* device = d3d ? d3d->GetD3D11Device() : nullptr;
+    const D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, stamp{D3D11_QUERY_TIMESTAMP, 0};
+    if (!device || FAILED(device->CreateQuery(&disjoint, &timer.disjoint)) || FAILED(device->CreateQuery(&stamp, &timer.from)) || FAILED(device->CreateQuery(&stamp, &timer.to))) { timer = {}; return; }
+  }
+  context->Begin(timer.disjoint);
+  context->End(timer.from);
+  d.timing = true;
+}
+
+void Device::endTiming() {
+  Impl& d = *impl_;
+  if (!d.timing) return;
+  d.timing = false;
+  ID3D11DeviceContext* context = d.native();
+  Impl::Timer& timer = d.timers[d.timer];
+  context->End(timer.to);
+  context->End(timer.disjoint);
+  timer.waiting = true;
+  d.timer = (d.timer + 1) % d.timers.size();
+}
+
+double Device::gpuMs() const { return impl_->gpuMs; }
 
 void Device::copy(const Texture& source, Texture& target) {
   if (source.width() != target.width() || source.height() != target.height() || source.impl_->format != target.impl_->format) throw std::runtime_error("copy needs textures of the same size and format.");

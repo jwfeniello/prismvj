@@ -32,6 +32,8 @@ class Recorder {
   // (Device::readPixels). Skipped numbers repeat the frame before; a number
   // already written is ignored. Other sizes are scaled.
   void video(std::vector<std::uint8_t> pixels, std::uint32_t width, std::uint32_t height, std::int64_t index);
+  // The buffer of a frame that has been encoded, to fill again; empty when none is free.
+  std::vector<std::uint8_t> spare();
   // The number the next frame must reach to be written.
   std::int64_t nextIndex() const;
   // Interleaved stereo at 48 kHz, following what came before.

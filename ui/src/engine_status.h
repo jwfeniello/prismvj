@@ -20,6 +20,8 @@ namespace prism::ui {
 struct Levels {
   struct Meter { float peak[2] = {0, 0}, rms[2] = {0, 0}; };
   std::uint64_t frame = 0;
+  double fps = 0, cpuMs = 0, gpuMs = 0;  // of the engine's last frame
+  std::uint32_t missed = 0;              // frames that came too late, since it started
   std::map<std::string, Meter> meters;  // "" is the master, else a layer id
   logic::Spectra spectra;               // by "<source>|<id>"
   struct Timecode { bool locked = false; double seconds = 0, fps = 25; QString label; };

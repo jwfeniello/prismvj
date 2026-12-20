@@ -24,6 +24,7 @@ class EngineConnection : public QObject {
     bool hiddenOutputs = false;  // output windows are never shown (automated runs)
     QString binary;       // prism-engine(.exe)
     QString adapter;      // "hardware" (default) or "software" (WARP)
+    QString videoDecoder; // "auto" (default), "cpu" or "gpu"
     QString shaderCache;  // optional directory
     QString catalog;      // optional fx-catalog.json
     bool testMode = false;
@@ -37,6 +38,7 @@ class EngineConnection : public QObject {
   bool start(const Options& options, QString* error, int timeoutMs = 20000);
   void stop();
   bool connected() const { return greeted_; }
+  qint64 processId() const { return process_.processId(); }
   const json::Value& hello() const { return hello_; }
   // Names of the shared-memory regions the engine writes.
   const QString& framesName() const { return framesName_; }

@@ -9,7 +9,9 @@
 #include "audio/audio_track.h"
 
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 // The GUIDs and property keys used here are defined in this file.
 #include <initguid.h>
@@ -38,6 +40,22 @@ std::string narrow(const wchar_t* text) {
   if (size > 1) WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
   return out;
 }
+std::wstring widen(const std::string& text) {
+  const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  std::wstring out(size > 0 ? static_cast<std::size_t>(size - 1) : 0, L'\0');
+  if (size > 1) MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
+  return out;
+}
+std::string nameOf(IMMDevice* device) {
+  Com<IPropertyStore> properties;
+  std::string name;
+  if (FAILED(device->OpenPropertyStore(STGM_READ, properties.put()))) return name;
+  PROPVARIANT value;
+  PropVariantInit(&value);
+  if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR) name = narrow(value.pwszVal);
+  PropVariantClear(&value);
+  return name;
+}
 std::string hresult(const char* what, HRESULT code) {
   char text[96];
   std::snprintf(text, sizeof text, "%s failed (0x%08lx).", what, static_cast<unsigned long>(code));
@@ -45,7 +63,29 @@ std::string hresult(const char* what, HRESULT code) {
 }
 }  // namespace
 
-void AudioOutput::run(Render render, int bufferFrames, std::string* error, std::atomic<int>* ready) {
+std::vector<std::pair<std::string, std::string>> AudioOutput::devices() {
+  std::vector<std::pair<std::string, std::string>> out;
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  {
+    Com<IMMDeviceEnumerator> enumerator;
+    Com<IMMDeviceCollection> list;
+    UINT count = 0;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(enumerator.put()))) &&
+        SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, list.put())))
+      list->GetCount(&count);
+    for (UINT i = 0; i < count; ++i) {
+      Com<IMMDevice> device;
+      LPWSTR id = nullptr;
+      if (FAILED(list->Item(i, device.put())) || FAILED(device->GetId(&id))) continue;
+      out.emplace_back(narrow(id), nameOf(device.p));
+      CoTaskMemFree(id);
+    }
+  }
+  if (SUCCEEDED(com)) CoUninitialize();
+  return out;
+}
+
+void AudioOutput::run(const std::string& wanted, Render render, int bufferFrames, std::string* error, std::atomic<int>* ready) {
   const auto fail = [&](const std::string& message) { if (error) *error = message; ready->store(-1); };
   const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   struct Uninit { bool on; ~Uninit() { if (on) CoUninitialize(); } } uninit{SUCCEEDED(com)};
@@ -55,16 +95,11 @@ void AudioOutput::run(Render render, int bufferFrames, std::string* error, std::
   Com<IAudioRenderClient> output;
   HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(devices.put()));
   if (FAILED(hr)) return fail(hresult("Creating the device enumerator", hr));
-  if (FAILED(hr = devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put()))) return fail("There is no audio output device.");
-  {
-    Com<IPropertyStore> properties;
-    if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, properties.put()))) {
-      PROPVARIANT value;
-      PropVariantInit(&value);
-      if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR) name_ = narrow(value.pwszVal);
-      PropVariantClear(&value);
-    }
-  }
+  hr = wanted == "default" ? devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put()) : devices->GetDevice(widen(wanted).c_str(), device.put());
+  DWORD state = 0;
+  if (SUCCEEDED(hr) && wanted != "default" && (FAILED(device->GetState(&state)) || state != DEVICE_STATE_ACTIVE)) hr = E_FAIL;
+  if (FAILED(hr)) return fail(wanted == "default" ? "There is no audio output device." : "That audio output is not connected.");
+  name_ = nameOf(device.p);
   if (FAILED(hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.put())))) return fail(hresult("Opening the audio device", hr));
   WAVEFORMATEXTENSIBLE format{};
   format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
@@ -113,12 +148,12 @@ void AudioOutput::run(Render render, int bufferFrames, std::string* error, std::
   client->Stop();
 }
 
-bool AudioOutput::start(Render render, int bufferFrames, std::string* error) {
+bool AudioOutput::start(const std::string& device, Render render, int bufferFrames, std::string* error) {
   stop();
   stop_ = false;
   std::atomic<int> ready{0};
   std::string problem;
-  thread_ = std::thread([this, render, bufferFrames, &problem, &ready] { run(render, bufferFrames, &problem, &ready); running_ = false; });
+  thread_ = std::thread([this, device, render, bufferFrames, &problem, &ready] { run(device, render, bufferFrames, &problem, &ready); running_ = false; });
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (ready == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
   if (ready != 1) {
@@ -137,12 +172,13 @@ void AudioOutput::stop() {
   running_ = false;
 }
 #else
-bool AudioOutput::start(Render, int, std::string* error) {
+std::vector<std::pair<std::string, std::string>> AudioOutput::devices() { return {}; }
+bool AudioOutput::start(const std::string&, Render, int, std::string* error) {
   if (error) *error = "Audio output is not available on this platform yet.";
   return false;
 }
 void AudioOutput::stop() {}
-void AudioOutput::run(Render, int, std::string*, std::atomic<int>*) {}
+void AudioOutput::run(const std::string&, Render, int, std::string*, std::atomic<int>*) {}
 #endif
 
 }  // namespace prism::audio

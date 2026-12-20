@@ -23,7 +23,6 @@ const std::vector<std::string> kWarpModes{"none", "perspective", "grid", "bezier
 double jsRound(double value) { return std::floor(value + 0.5); }
 bool record(const Value* value) { return value && value->isObject(); }
 const Value* member(const Value* value, std::string_view key) { return value ? value->find(key) : nullptr; }
-const Value* member(const Value& value, std::string_view key) { return value.find(key); }
 double number(const Value* value, double fallback, double min, double max) {
   return value && value->isNumber() && std::isfinite(value->asNumber()) ? std::min(max, std::max(min, value->asNumber())) : fallback;
 }

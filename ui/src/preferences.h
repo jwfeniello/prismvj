@@ -17,6 +17,7 @@ namespace prism::ui {
 struct Preferences {
   QString enginePath;           // empty: next to prism-ui or PRISM_ENGINE_PATH
   QString adapter = "hardware"; // or "software" (WARP)
+  QString videoDecoder = "auto"; // or "cpu", "gpu"
   int monitorRate = 30;
   bool monitorTextures = true;  // shared GPU textures where possible, else the CPU ring
   bool oscInput = false;        // OSC control and shortcuts on oscPort
@@ -33,6 +34,11 @@ struct Preferences {
   QString timecodeInput;        // audio input with SMPTE timecode (LTC)
   int timecodeChannel = 1;
   double timecodeFps = 0;       // 0: automatic
+  bool clipPanelFollowsTrigger = true;  // triggering a clip also selects it
+  bool showAudioControls = true;   // volume, pan and level meters
+  bool showLayerTransport = false; // beside each layer's strip: play direction, pause, playhead
+  bool showTransitions = false;    // the same for the layer's transition
+  QString outputDevice = "default";  // or an output's id
   bool audioOutput = true;      // the engine plays the mix (off by default in automated runs)
 
   static Preferences read();
@@ -47,23 +53,25 @@ class PreferencesDialog : public QDialog {
   Q_OBJECT
 
  public:
-  // audioInputs: [{ id, name }] (live.sources).
-  explicit PreferencesDialog(const Preferences& preferences, QWidget* parent = nullptr, const json::Value& audioInputs = {});
+  // audioInputs, audioOutputs: [{ id, name }] (live.sources).
+  explicit PreferencesDialog(const Preferences& preferences, QWidget* parent = nullptr, const json::Value& audioInputs = {}, const json::Value& audioOutputs = {});
   Preferences result() const;
 
  private:
   QLineEdit* enginePath_;
   QComboBox* adapter_;
+  QComboBox* videoDecoder_;
   QComboBox* monitorRate_;
   QCheckBox* monitorTextures_;
   QCheckBox* oscInput_;
   QSpinBox* oscPort_;
   QCheckBox* dmxInput_;
   QCheckBox *midiInput_, *midiClock_, *audioOutput_;
+  QCheckBox *follows_, *audioControls_, *layerTransport_, *transitions_;
   QComboBox* dmxProtocol_;
   QComboBox *recordFormat_, *recordFps_;
   QLineEdit* recordFolder_;
-  QComboBox *externalInput_, *timecodeInput_, *timecodeFps_;
+  QComboBox *outputDevice_, *externalInput_, *timecodeInput_, *timecodeFps_;
   QSpinBox* timecodeChannel_;
 };
 

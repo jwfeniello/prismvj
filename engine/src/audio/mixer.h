@@ -59,6 +59,9 @@ class Mixer {
  public:
   Mixer();
   void update(const MixUpdate& update);
+  // Before rendering starts after a pause (a sound device opens): levels are
+  // where they should be now, what has ended is gone, and what plays fades in.
+  void settle();
   // Interleaved stereo float frames.
   void render(float* out, std::size_t frames);
   Meter master() const;

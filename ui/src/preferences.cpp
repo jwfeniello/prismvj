@@ -22,6 +22,8 @@ Preferences Preferences::read() {
   Preferences out;
   out.enginePath = settings.value(QStringLiteral("engine/path")).toString();
   out.adapter = settings.value(QStringLiteral("engine/adapter"), out.adapter).toString();
+  out.videoDecoder = settings.value(QStringLiteral("engine/videoDecoder"), out.videoDecoder).toString();
+  if (out.videoDecoder != QLatin1String("cpu") && out.videoDecoder != QLatin1String("gpu")) out.videoDecoder = QStringLiteral("auto");
   out.monitorRate = settings.value(QStringLiteral("monitor/rate"), out.monitorRate).toInt();
   out.monitorTextures = settings.value(QStringLiteral("monitor/textures"), out.monitorTextures).toBool();
   out.oscInput = settings.value(QStringLiteral("osc/input"), out.oscInput).toBool();
@@ -31,7 +33,13 @@ Preferences Preferences::read() {
   out.midiInput = settings.value(QStringLiteral("midi/input"), out.midiInput).toBool();
   // Automated runs never open the sound device unless asked to.
   out.audioOutput = settings.value(QStringLiteral("audio/output"), qEnvironmentVariableIsEmpty("PRISM_UI_TEST")).toBool();
+  out.outputDevice = settings.value(QStringLiteral("audio/outputDevice"), out.outputDevice).toString();
+  if (out.outputDevice.isEmpty()) out.outputDevice = QStringLiteral("default");
   out.midiClockSync = settings.value(QStringLiteral("midi/clockSync"), out.midiClockSync).toBool();
+  out.clipPanelFollowsTrigger = settings.value(QStringLiteral("view/clipPanelFollowsTrigger"), out.clipPanelFollowsTrigger).toBool();
+  out.showAudioControls = settings.value(QStringLiteral("view/audioControls"), out.showAudioControls).toBool();
+  out.showLayerTransport = settings.value(QStringLiteral("view/layerTransport"), out.showLayerTransport).toBool();
+  out.showTransitions = settings.value(QStringLiteral("view/transitions"), out.showTransitions).toBool();
   out.externalInput = settings.value(QStringLiteral("audio/externalInput")).toString();
   out.timecodeInput = settings.value(QStringLiteral("timecode/input")).toString();
   out.timecodeChannel = std::clamp(settings.value(QStringLiteral("timecode/channel"), 1).toInt(), 1, 32);
@@ -50,6 +58,7 @@ void Preferences::write() const {
   QSettings settings;
   settings.setValue(QStringLiteral("engine/path"), enginePath);
   settings.setValue(QStringLiteral("engine/adapter"), adapter);
+  settings.setValue(QStringLiteral("engine/videoDecoder"), videoDecoder);
   settings.setValue(QStringLiteral("monitor/rate"), monitorRate);
   settings.setValue(QStringLiteral("monitor/textures"), monitorTextures);
   settings.setValue(QStringLiteral("osc/input"), oscInput);
@@ -58,8 +67,13 @@ void Preferences::write() const {
   settings.setValue(QStringLiteral("dmx/protocol"), dmxProtocol);
   settings.setValue(QStringLiteral("midi/input"), midiInput);
   settings.setValue(QStringLiteral("audio/output"), audioOutput);
+  settings.setValue(QStringLiteral("audio/outputDevice"), outputDevice);
   settings.setValue(QStringLiteral("midi/clockSync"), midiClockSync);
   settings.setValue(QStringLiteral("record/format"), recordFormat);
+  settings.setValue(QStringLiteral("view/clipPanelFollowsTrigger"), clipPanelFollowsTrigger);
+  settings.setValue(QStringLiteral("view/audioControls"), showAudioControls);
+  settings.setValue(QStringLiteral("view/layerTransport"), showLayerTransport);
+  settings.setValue(QStringLiteral("view/transitions"), showTransitions);
   settings.setValue(QStringLiteral("audio/externalInput"), externalInput);
   settings.setValue(QStringLiteral("timecode/input"), timecodeInput);
   settings.setValue(QStringLiteral("timecode/channel"), timecodeChannel);
@@ -74,7 +88,7 @@ QString Preferences::mediaFolder() const {
 
 bool nativeDialogsAllowed() { return qEnvironmentVariableIsEmpty("PRISM_UI_TEST"); }
 
-PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* parent, const json::Value& audioInputs) : QDialog(parent) {
+PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* parent, const json::Value& audioInputs, const json::Value& audioOutputs) : QDialog(parent) {
   setObjectName(QStringLiteral("preferences"));
   setWindowTitle(tr("Preferences"));
   auto* form = new QFormLayout(this);
@@ -99,6 +113,12 @@ PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* pa
   monitorRate_->setCurrentIndex(std::max(0, monitorRate_->findData(preferences.monitorRate)));
   form->addRow(tr("Engine"), pathRow);
   form->addRow(tr("GPU"), adapter_);
+  videoDecoder_ = new QComboBox(this);
+  videoDecoder_->setObjectName(QStringLiteral("videoDecoder"));
+  for (const auto& [label, value] : {std::pair{tr("Automatic"), "auto"}, {tr("CPU"), "cpu"}, {tr("Graphics card"), "gpu"}}) videoDecoder_->addItem(label, QLatin1String(value));
+  videoDecoder_->setCurrentIndex(std::max(0, videoDecoder_->findData(preferences.videoDecoder)));
+  videoDecoder_->setToolTip(tr("What decodes H.264, HEVC and other movies. HAP and DXV always play from the graphics card."));
+  form->addRow(tr("Movie decoding"), videoDecoder_);
   form->addRow(tr("Monitor rate"), monitorRate_);
   monitorTextures_ = new QCheckBox(tr("Shared GPU textures (else a CPU copy)"), this);
   monitorTextures_->setChecked(preferences.monitorTextures);
@@ -116,16 +136,12 @@ PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* pa
   dmxProtocol_->addItem(QStringLiteral("sACN"), QStringLiteral("sacn"));
   dmxProtocol_->setCurrentIndex(preferences.dmxProtocol == QLatin1String("sacn") ? 1 : 0);
   form->addRow(dmxInput_, dmxProtocol_);
-  audioOutput_ = new QCheckBox(tr("Audio output (the default device)"), this);
-  audioOutput_->setChecked(preferences.audioOutput);
-  form->addRow(QString(), audioOutput_);
-  const auto inputs = [&](const QString& name, const QString& chosen) {
+  const auto devices = [&](const QString& name, const QString& chosen, const json::Value& list, const QList<std::pair<QString, QString>>& first) {
     auto* box = new QComboBox(this);
     box->setObjectName(name);
-    box->addItem(tr("None"), QString());
-    box->addItem(tr("Default input"), QStringLiteral("default"));
-    if (audioInputs.isArray())
-      for (const json::Value& item : audioInputs.asArray()) {
+    for (const auto& [label, id] : first) box->addItem(label, id);
+    if (list.isArray())
+      for (const json::Value& item : list.asArray()) {
         const json::Value *id = item.find("id"), *label = item.find("name");
         if (id && label) box->addItem(QString::fromStdString(label->asString()), QString::fromStdString(id->asString()));
       }
@@ -133,6 +149,11 @@ PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* pa
     box->setCurrentIndex(box->findData(chosen));
     return box;
   };
+  audioOutput_ = new QCheckBox(tr("Audio output"), this);
+  audioOutput_->setChecked(preferences.audioOutput);
+  outputDevice_ = devices(QStringLiteral("outputDevice"), preferences.outputDevice, audioOutputs, {{tr("Default output"), QStringLiteral("default")}});
+  form->addRow(audioOutput_, outputDevice_);
+  const auto inputs = [&](const QString& name, const QString& chosen) { return devices(name, chosen, audioInputs, {{tr("None"), QString()}, {tr("Default input"), QStringLiteral("default")}}); };
   externalInput_ = inputs(QStringLiteral("externalInput"), preferences.externalInput);
   externalInput_->setToolTip(tr("Only analysed, for \"External FFT\" animations; never played"));
   form->addRow(tr("External audio"), externalInput_);
@@ -180,6 +201,17 @@ PreferencesDialog::PreferencesDialog(const Preferences& preferences, QWidget* pa
   folderRow->addWidget(recordFolder_, 1);
   folderRow->addWidget(chooseFolder);
   form->addRow(tr("Save them in"), folderRow);
+  const auto option = [&](const QString& label, const QString& name, bool on, const QString& title = {}) {
+    auto* out = new QCheckBox(label, this);
+    out->setObjectName(name);
+    out->setChecked(on);
+    form->addRow(title, out);
+    return out;
+  };
+  follows_ = option(tr("Clip panel follows triggered clips"), QStringLiteral("clipPanelFollowsTrigger"), preferences.clipPanelFollowsTrigger, tr("Interface"));
+  audioControls_ = option(tr("Show audio controls"), QStringLiteral("showAudioControls"), preferences.showAudioControls);
+  layerTransport_ = option(tr("Show transport in each layer"), QStringLiteral("showLayerTransport"), preferences.showLayerTransport);
+  transitions_ = option(tr("Show transition controls in each layer"), QStringLiteral("showTransitions"), preferences.showTransitions);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -190,6 +222,7 @@ Preferences PreferencesDialog::result() const {
   Preferences out;
   out.enginePath = enginePath_->text().trimmed();
   out.adapter = adapter_->currentData().toString();
+  out.videoDecoder = videoDecoder_->currentData().toString();
   out.monitorRate = monitorRate_->currentData().toInt();
   out.monitorTextures = monitorTextures_->isChecked();
   out.oscInput = oscInput_->isChecked();
@@ -198,7 +231,12 @@ Preferences PreferencesDialog::result() const {
   out.dmxProtocol = dmxProtocol_->currentData().toString();
   out.midiInput = midiInput_->isChecked();
   out.audioOutput = audioOutput_->isChecked();
+  out.outputDevice = outputDevice_->currentData().toString();
   out.midiClockSync = midiClock_->isChecked();
+  out.clipPanelFollowsTrigger = follows_->isChecked();
+  out.showAudioControls = audioControls_->isChecked();
+  out.showLayerTransport = layerTransport_->isChecked();
+  out.showTransitions = transitions_->isChecked();
   out.externalInput = externalInput_->currentData().toString();
   out.timecodeInput = timecodeInput_->currentData().toString();
   out.timecodeChannel = timecodeChannel_->value();

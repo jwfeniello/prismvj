@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <functional>
 #include <string>
 
 #include "protocol/json.h"
@@ -34,6 +35,11 @@ json::Value createClip(const json::Value* kind, const json::Value* options);
 json::Value createGroup(const json::Value* name);
 json::Value createLayer(const json::Value* name);
 json::Value createProject();
+// Project sections of other modules (advanced output, DMX, track triggers):
+// validateProject keeps only what is registered here. The normalizer gets the
+// section and the validated project; null, or throwing, leaves the section out.
+// Register before the first project is loaded.
+void registerProjectExtension(const std::string& key, std::function<json::Value(const json::Value& value, const json::Value& project)> normalize);
 json::Value validateProject(const json::Value& input);
 json::Value serializeProject(const json::Value& project);
 double crossfadeGain(const json::Value* group, const json::Value* value, const json::Value* curve);

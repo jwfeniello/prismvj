@@ -436,8 +436,11 @@ AnimatedRow::AnimatedRow(ProjectState& state, QWidget* control, const std::strin
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
   auto* line = new QHBoxLayout;
+  line->setSpacing(3);
   line->addWidget(control, 1);
   animate_ = new QToolButton(this);
+  animate_->setAutoRaise(true);
+  animate_->setFixedSize(17, 17);
   animate_->setObjectName(QStringLiteral("animate:") + QString::fromStdString(key));
   animate_->setText(QStringLiteral("~"));
   animate_->setToolTip(tr("Animate"));

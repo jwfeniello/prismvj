@@ -46,6 +46,8 @@ enum class Command : std::uint16_t {
   OscInput = 30,
   OutputPreview = 31,
   LiveSources = 32,
+  ClipPreview = 33,
+  AudioWaveform = 34,
   DisplaysQuery = 23,
   SpectrumSubscribe = 24,
   MonitorRelease = 25,

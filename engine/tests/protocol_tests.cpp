@@ -21,6 +21,7 @@
 #include "platform/clock.h"
 #include "platform/shared_memory.h"
 #include "platform/fair_mutex.h"
+#include "platform/task_threads.h"
 #include "protocol/frame.h"
 #include "protocol/json.h"
 #include "status/frame_ring.h"
@@ -269,6 +270,15 @@ TEST(frame_ring_returns_the_newest_complete_frame) {
   CHECK(out[0] == 6 && out[15] == 6);
   std::vector<std::uint8_t> tooLarge(5 * 4 * 4);
   CHECK(writer.write(tooLarge.data(), 5, 4, 0, 7) == -1);
+  // Rows further apart than they are long (mapped GPU memory) arrive packed.
+  std::uint8_t apart[2 * 12] = {}, packed[2 * 2 * 4] = {};
+  for (int y = 0; y < 2; ++y) for (int x = 0; x < 8; ++x) apart[y * 12 + x] = static_cast<std::uint8_t>(1 + y * 8 + x);
+  CHECK(writer.write(apart, 2, 2, 3.0, 99, 12) >= 0);
+  ring::Snapshot pitched;
+  CHECK(ring::readNewest(writer.region(), packed, sizeof packed, pitched) && pitched.frame == 99);
+  bool inOrder = true;
+  for (int i = 0; i < 16; ++i) inOrder = inOrder && packed[i] == i + 1;
+  CHECK(inOrder);
 }
 
 TEST(frame_ring_reads_are_never_torn) {
@@ -484,6 +494,26 @@ TEST(fair_mutex_serves_waiters_in_order) {
   stop = true;
   loop.join();
   CHECK(seconds < 1);  // one turn of the loop each, 20 ms at the most with a coarse timer
+}
+
+// Ended tasks go when the next one starts: each kept a thread handle before,
+// one per recording, for as long as the engine ran.
+TEST(task_threads_do_not_pile_up) {
+  platform::TaskThreads tasks;
+  std::atomic<int> ran{0};
+  std::atomic<bool> release{false};
+  tasks.start([&] { while (!release) std::this_thread::yield(); ++ran; });
+  std::size_t most = 0;
+  for (int i = 1; i <= 50; ++i) {
+    tasks.start([&] { ++ran; });
+    most = std::max(most, tasks.size());
+    while (ran < i) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  CHECK(most < 20);  // the one still running, and what has just ended
+  release = true;
+  tasks.join();
+  CHECK(ran == 51 && tasks.size() == 0);
 }
 
 int main() {

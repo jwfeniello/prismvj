@@ -52,10 +52,16 @@ class ProjectState : public QObject {
   // Layers from the top of the clip bank down, as the screen shows them.
   std::vector<const json::Value*> layersTopDown() const;
   const json::Value* layer(const std::string& id) const;
+  // The clip a slot shows: a persistent one of any deck, else the deck's own.
   const json::Value* clipAt(const json::Value& layer, int column) const;
+  // The deck's own clip a persistent one covers there, or null.
+  const json::Value* coveredAt(const json::Value& layer, int column) const;
+  // The deck a clip of the layer is in ("" if none).
+  std::string deckOf(const std::string& layerId, const std::string& clipId) const;
 
   // inputId: who holds it, for clips that play while held (release()).
-  void trigger(const std::string& layerId, const std::string& clipId, double now, const std::string& inputId = {});
+  // destination: the layer selected before, for clips that play there.
+  void trigger(const std::string& layerId, const std::string& clipId, double now, const std::string& inputId = {}, const std::string& destination = {});
   void release(const std::string& layerId, const std::string& clipId, const std::string& inputId);
   // A column of the clip bank, without the layers, groups and clips that ignore it.
   void triggerColumn(int column, double now, const std::string& inputId = {});
@@ -64,6 +70,11 @@ class ProjectState : public QObject {
   void followTimecode(double seconds);
   json::Value layerState(const std::string& layerId);  // the transport's: { clipId, pendingClipId, position, ... } or null
   void resync(double now);
+  // Keeps the beat clock in phase with a session of four beats (Ableton Link).
+  void syncBeat(double beat, double now);
+  // A layer's clip runs at another clock's rate (a CDJ); nothing: its own again.
+  void setExternalRate(const std::string& layerId, std::optional<double> rate) { bind(); transport_.setExternalRate(layerId, rate); }
+  double beat() { bind(); return transport_.beat(); }
   void stopLayer(const std::string& layerId);
   // The clip a layer plays now ("" if none) and the one queued.
   std::string activeClip(const std::string& layerId);
@@ -86,6 +97,24 @@ class ProjectState : public QObject {
   // Structural edits through the composition port (engine/src/logic/composition.cpp).
   // They send the whole project; an empty string means done, else the error.
   QString addDeck();
+  QString removeDeck(const std::string& deckId);
+  QString renameDeck(const std::string& deckId, const QString& name);
+  QString moveDeck(const std::string& deckId, int index);
+  // Every playing clip backwards, forwards or at random ("backward", "forward",
+  // "random"; "pause" pauses launched clips). pin: clips started later too; the
+  // pinned one again lets go.
+  QString setDirection(const std::string& mode, bool pin);
+  // Cut or copied clips, pasted around a slot. Cut clips that play go on.
+  bool copyClips(bool cut);
+  QString pasteClips(const std::string& layerId, int column);
+  bool canPaste() const { return clipboard_.isArray() && !clipboard_.asArray().empty(); }
+  void removeClips();  // the selected ones
+  QString insertColumn(int index);
+  QString removeColumn(int index);
+  QString clearLayerClips(const std::string& layerId);
+  // Puts a clip of the selected deck into another slot (what was there swaps
+  // places with it), or a copy of it.
+  QString moveClip(const std::string& clipId, const std::string& layerId, int column, bool copy);
   QString addLayer(int index);  // index in project.layers (0 = bottom)
   QString removeLayer(const std::string& layerId);
   QString moveLayer(const std::string& layerId, int index);
@@ -105,10 +134,16 @@ class ProjectState : public QObject {
   // A generator clip of catalog source `sourceId`; replaces what was there.
   std::string placeSource(const std::string& layerId, int column, const std::string& sourceId, QString* error);
   void removeClip(const std::string& layerId, int column);
+  // An effect clip: what is on it works on every layer below.
+  std::string placeEffectClip(const std::string& layerId, int column, QString* error);
+  // A sound file that plays with the clip and gives it its length; empty: none.
+  void pairAudio(const std::string& clipPath, const std::string& file, double duration);
+  // A picture that masks an owner; empty: none.
+  void setMask(const std::string& owner, const std::string& file);
   // A media clip (kind "image" or "video") for the file at `path`.
   // What media.prepare found out about a file just placed: its length and size.
   void setMediaInfo(const std::string& clipId, const json::Value& info);
-  std::string placeMedia(const std::string& layerId, int column, const std::string& kind, const std::string& path, const std::string& name, QString* error);
+  std::string placeMedia(const std::string& layerId, int column, const std::string& kind, const std::string& path, const std::string& name, QString* error, double sequenceFps = 0);
   // The first empty slot of a layer in the selected deck, or -1.
   int firstEmptySlot(const std::string& layerId) const;
   // Puts other files into media clips (clip id -> path), in every deck.
@@ -120,9 +155,13 @@ class ProjectState : public QObject {
   const json::Value* resolve(const std::string& path) const;
   // Paths of effect owners: a layer, or a clip of the selected deck.
   static std::string layerPath(const std::string& layerId) { return "layers/" + layerId; }
-  std::string clipPath(const std::string& layerId, const std::string& clipId) const { return layerPath(layerId) + "/clips/" + selectedDeckId() + "/" + clipId; }
+  std::string clipPath(const std::string& layerId, const std::string& clipId) const;
   // The selected clip of the selected layer ("" if none), set by the clip bank.
   std::string selectedClipId;
+  // With Shift: the clips from there to here in the layer; edits go to all.
+  std::vector<std::string> selectedClips;
+  bool isSelected(const std::string& clipId) const;
+  void selectRange(const std::string& layerId, int from, int to);
 
   // The patch path of `rest` under an owner; the composition is "".
   static std::string under(const std::string& owner, const std::string& rest) { return owner.empty() ? rest : owner + "/" + rest; }
@@ -184,6 +223,9 @@ class ProjectState : public QObject {
   std::vector<logic::ShortcutAction> handleMidi(const std::vector<std::uint8_t>& data, const std::string& device, bool* handled = nullptr);
   // MIDI feedback messages for values that changed since last sent.
   std::vector<logic::ShortcutEngine::Feedback> midiFeedback(const std::function<bool(const std::string&)>& actionState = {});
+  // Values of OSC shortcuts that changed: { address, args }.
+  std::vector<json::Value> oscFeedback(const std::function<bool(const std::string&)>& actionState = {}) { return shortcuts_.oscFeedback(project_, selection(), actionState); }
+  void forgetOsc() { shortcuts_.forgetOsc(); }
   // A composition value (bpm from MIDI clock, ...), sent as a patch.
   void setCompositionValue(const std::string& key, const json::Value& value);
   // The Resolume OSC address tree (logic::applyOSC, the port of src/controls.js):
@@ -220,9 +262,12 @@ class ProjectState : public QObject {
   QTimer historyTimer_;
   bool dirty_ = false, stepping_ = false;
   void queueWrites(const logic::ShortcutOutcome& outcome);
+  logic::ShortcutSelection selection() const { return {selectedLayerId.toStdString(), selectedClipId, groupOf(selectedLayerId.toStdString())}; }
   json::Array* effectsOf(const std::string& owner, bool audio = false);
   json::Value* resolveMutable(const std::string& path);
   json::Array* slotsOf(const std::string& layerId);
+  bool editable(const std::string& layerId, int column, QString* error) const;
+  json::Value clipboard_;  // [{ layer, column, data }]: offsets from the lowest, leftmost clip
   void setSlot(const std::string& layerId, int column, const json::Value& clip);
   template <typename Edit> QString structural(Edit edit);
   json::Value project_;

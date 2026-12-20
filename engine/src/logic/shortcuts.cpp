@@ -179,6 +179,40 @@ ShortcutOutcome ShortcutEngine::handleMidi(Value& project, const std::vector<std
   return out;
 }
 
+std::optional<double> ShortcutEngine::current(Value& project, const Value& shortcut, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState) {
+  std::string path = text(shortcut.find("target"));
+  if (text(shortcut.find("targetMode")) == "selected") {
+    const std::string moved = retarget(path, selection);
+    if (!moved.empty()) path = moved;
+  }
+  if (path.rfind("action/", 0) == 0) return actionState && actionState(path) ? 1 : 0;
+  const auto target = resolvePath(project, path);
+  if (!target) return std::nullopt;
+  const std::string type = text(target->param.find("type"));
+  if (type == "color" || type == "point" || type == "text") return std::nullopt;
+  return normalizedValue(target->param, readOwner(target->scope, *target->owner, target->key));
+}
+
+std::vector<Value> ShortcutEngine::oscFeedback(Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState) {
+  std::vector<Value> out;
+  const Value* list = project.find("shortcuts");
+  if (!list || !list->isArray()) return out;
+  const json::Array shortcuts = list->asArray();
+  for (const Value& shortcut : shortcuts) {
+    const Value* input = shortcut.find("input");
+    if (out.size() == 256) break;  // the rest with the next ones
+    if (text(shortcut.find("source")) != "osc" || !flag(shortcut.find("feedback")) || !input || text(input->find("address")).empty()) continue;
+    const auto normalized = current(project, shortcut, selection, actionState);
+    if (!normalized) continue;
+    const double value = std::floor(*normalized * 1000 + 0.5) / 1000;
+    const std::string id = text(shortcut.find("id"));
+    if (const auto sent = oscSent_.find(id); sent != oscSent_.end() && sent->second == value) continue;
+    oscSent_[id] = value;
+    out.push_back(json::Object{{"address", text(input->find("address"))}, {"args", json::Array{value}}});
+  }
+  return out;
+}
+
 std::vector<ShortcutEngine::Feedback> ShortcutEngine::feedback(Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState) {
   std::vector<Feedback> out;
   const Value* list = project.find("shortcuts");
@@ -187,21 +221,9 @@ std::vector<ShortcutEngine::Feedback> ShortcutEngine::feedback(Value& project, c
   for (const Value& shortcut : shortcuts) {
     const Value* input = shortcut.find("input");
     if (text(shortcut.find("source")) != "midi" || !flag(shortcut.find("feedback")) || !input || text(input->find("type")) == "pitch") continue;
-    std::string path = text(shortcut.find("target"));
-    if (text(shortcut.find("targetMode")) == "selected") {
-      const std::string moved = retarget(path, selection);
-      if (!moved.empty()) path = moved;
-    }
-    double normalized = 0;
-    if (path.rfind("action/", 0) == 0) {
-      normalized = actionState && actionState(path) ? 1 : 0;
-    } else {
-      const auto target = resolvePath(project, path);
-      if (!target) continue;
-      const std::string type = text(target->param.find("type"));
-      if (type == "color" || type == "point" || type == "text") continue;
-      normalized = normalizedValue(target->param, readOwner(target->scope, *target->owner, target->key));
-    }
+    const auto value = current(project, shortcut, selection, actionState);
+    if (!value) continue;
+    const double normalized = *value;
     const int byte = static_cast<int>(std::floor((flag(shortcut.find("invert")) ? 1 - normalized : normalized) * 127 + 0.5));
     const std::string id = text(shortcut.find("id"));
     if (const auto sent = feedbackSent_.find(id); sent != feedbackSent_.end() && sent->second == byte) continue;

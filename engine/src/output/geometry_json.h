@@ -3,6 +3,7 @@
 // NaN, flags are truthy. Shared by the mapper and native/spec.
 #pragma once
 
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>

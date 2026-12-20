@@ -1,5 +1,6 @@
 #include "logic/model.h"
 
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -554,6 +555,16 @@ Value createProject() {
 }
 
 // Reject incompatible structure; normalize safe numeric and optional settings.
+namespace {
+using Extension = std::function<Value(const Value&, const Value&)>;
+std::map<std::string, Extension>& extensions() {
+  static std::map<std::string, Extension> all;
+  return all;
+}
+}  // namespace
+
+void registerProjectExtension(const std::string& key, Extension normalize) { extensions()[key] = std::move(normalize); }
+
 Value validateProject(const Value& input) {
   if (!input.isObject()) throw ModelError("TypeError", "The project must be an object.");
   const Value* version = get(input, "version");
@@ -763,6 +774,13 @@ Value validateProject(const Value& input) {
                 {"output", output}};
   transform3D(&input, result);
   result["animations"] = normalizeAnimations(get(input, "animations"), "composition", Value(result));
+  for (const auto& [key, normalize] : extensions()) {
+    const Value* section = get(input, key.c_str());
+    if (!section) continue;
+    try {
+      if (Value kept = normalize(*section, Value(result)); !kept.isNull()) result[key] = std::move(kept);
+    } catch (const std::exception&) {}  // bad data is left out
+  }
   return result;
 }
 

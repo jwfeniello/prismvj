@@ -19,7 +19,7 @@ const MAX_BODY = 16 * 1024 * 1024;
 const COMMANDS = Object.freeze({ hello: 1, 'project.load': 2, 'project.patch': 3, 'fx.define': 4, 'fx.remove': 5, 'transport.frame': 6,
   'view.preview': 7, 'media.prepare': 8, 'media.remove': 9, 'mask.prepare': 10, 'mask.remove': 11, 'output.open': 12, 'output.close': 13,
   'output.options': 14, 'share.config': 15, 'monitor.subscribe': 16, 'monitor.unsubscribe': 17, snapshot: 18, 'record.start': 19,
-  'record.stop': 20, 'audio.config': 21, 'dmx.output': 22, 'displays.query': 23, 'spectrum.subscribe': 24, 'monitor.release': 25, 'dmx.input': 26, 'prolink.start': 27, 'prolink.stop': 28, 'prolink.state': 29, 'osc.input': 30, 'output.preview': 31, 'live.sources': 32,
+  'record.stop': 20, 'clip.preview': 33, 'audio.waveform': 34, 'audio.config': 21, 'dmx.output': 22, 'displays.query': 23, 'spectrum.subscribe': 24, 'monitor.release': 25, 'dmx.input': 26, 'prolink.start': 27, 'prolink.stop': 28, 'prolink.state': 29, 'osc.input': 30, 'output.preview': 31, 'live.sources': 32,
   'test.render': 100, 'test.readPixels': 101, 'test.renderComponent': 102, 'test.renderAudio': 103, 'test.deviceLoss': 104, 'test.deviceRestore': 105, 'test.gpuError': 106, 'test.state': 107, 'test.flushPrograms': 108, 'test.renderScreen': 109, 'test.audioInput': 110 });
 const EVENTS = Object.freeze({ hello: 1, reply: 2, 'media.ready': 3, 'media.error': 4, error: 5, 'project.resync': 9, 'dmx.input': 10, 'dmx.poll': 11, 'prolink.state': 12, 'prolink.beat': 13, 'monitor.frame': 14, 'osc.message': 15, 'record.finished': 16 });
 const EXECUTABLE = process.platform === 'win32' ? 'prism-engine.exe' : 'prism-engine';

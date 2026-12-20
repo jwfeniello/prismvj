@@ -21,6 +21,7 @@ namespace prism::media {
 namespace {
 constexpr int kSampleRate = 48000;
 constexpr std::size_t kMaxQueuedBytes = 256u * 1024 * 1024;
+constexpr std::size_t kSpares = 12;  // frames on their way while the encoder starts
 std::string averror(int code) {
   char text[AV_ERROR_MAX_STRING_SIZE] = {};
   av_strerror(code, text, sizeof text);
@@ -62,6 +63,7 @@ struct Recorder::Impl {
   std::condition_variable wake;
   std::deque<Item> queue;
   std::size_t queuedBytes = 0;
+  std::vector<std::vector<std::uint8_t>> spares;
   std::int64_t next = 0;
   std::uint64_t received = 0, dropped = 0, frames = 0;
   std::string failure;
@@ -255,7 +257,10 @@ struct Recorder::Impl {
           queue.pop_front();
           queuedBytes -= item.pixels.size() + item.samples.size() * sizeof(float);
         }
-        if (item.isVideo) encodeVideo(item); else takeSound(item.samples);
+        if (!item.isVideo) { takeSound(item.samples); continue; }
+        encodeVideo(item);
+        std::lock_guard lock(mutex);
+        if (spares.size() < kSpares) spares.push_back(std::move(item.pixels));
       }
       if (sound && !pending.empty()) encodeSound(pending.data(), pending.size() / 2);
       for (auto [codec, stream] : {std::pair{video, videoStream}, {sound, soundStream}})
@@ -279,6 +284,8 @@ Recorder::Recorder(const RecorderOptions& options) : impl_(std::make_unique<Impl
     if (!impl_->temporary.empty()) std::filesystem::remove(impl_->temporary, ignored);
     throw;
   }
+  // Written to here: new memory is slow the first time it is touched.
+  for (std::size_t i = 0; i < kSpares; ++i) impl_->spares.emplace_back(static_cast<std::size_t>(options.width) * options.height * 4, std::uint8_t{1});
   impl_->worker = std::thread([this] { impl_->run(); });
 }
 
@@ -302,6 +309,14 @@ void Recorder::video(std::vector<std::uint8_t> pixels, std::uint32_t width, std:
     d.queue.push_back(std::move(item));
   }
   d.wake.notify_one();
+}
+
+std::vector<std::uint8_t> Recorder::spare() {
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->spares.empty()) return {};
+  std::vector<std::uint8_t> buffer = std::move(impl_->spares.back());
+  impl_->spares.pop_back();
+  return buffer;
 }
 
 std::int64_t Recorder::nextIndex() const {

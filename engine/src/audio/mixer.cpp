@@ -109,6 +109,22 @@ void Mixer::finish(Bus& bus, float* out, std::size_t frames) {
   for (std::size_t i = 0; i < frames * 2; ++i) out[i] += mix[i];
 }
 
+void Mixer::settle() {
+  std::lock_guard lock(mutex_);
+  for (auto it = voices_.begin(); it != voices_.end();) {
+    Glide& gain = it->second.gain;
+    const double wanted = gain.target();
+    if (wanted == 0) { it = voices_.erase(it); continue; }
+    gain.set(0, true);
+    gain.set(wanted, false);
+    it->second.fresh = true;
+    ++it;
+  }
+  const auto now = [](Bus& bus) { bus.gain.set(bus.gain.target(), true); bus.pan.set(bus.pan.target(), true); };
+  for (auto* buses : {&layers_, &groups_}) for (auto& [id, bus] : *buses) now(bus);
+  now(master_);
+}
+
 void Mixer::render(float* out, std::size_t frames) {
   std::lock_guard lock(mutex_);
   for (auto* buses : {&layers_, &groups_})

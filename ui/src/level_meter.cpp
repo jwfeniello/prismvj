@@ -44,7 +44,7 @@ void LevelMeter::paintEvent(QPaintEvent*) {
     painter.fillRect(track, palette().color(QPalette::Mid));
     const auto x = [&](double db) { return std::clamp((db - kFloor) / -kFloor, 0.0, 1.0) * width(); };
     // Green to -12 dB, amber to -3, red above.
-    const struct { double from, to; QColor color; } zones[] = {{kFloor, -12, QColor(0x3f, 0xb8, 0x6a)}, {-12, -3, QColor(0xe0, 0xa8, 0x30)}, {-3, 0, QColor(0xe0, 0x4a, 0x3a)}};
+    const struct { double from, to; QColor color; } zones[] = {{kFloor, -12, QColor(0x53, 0x8d, 0x77)}, {-12, -3, QColor(0x7f, 0xff, 0xd2)}, {-3, 0, QColor(0xe8, 0x5a, 0x8a)}};
     for (const auto& zone : zones)
       if (rms_[c] > zone.from) painter.fillRect(QRectF(x(zone.from), track.top(), x(std::min(rms_[c], zone.to)) - x(zone.from), bar), zone.color);
     if (peak_[c] > kFloor) painter.fillRect(QRectF(std::max(0.0, x(peak_[c]) - 2), track.top(), 2, bar), peak_[c] >= -0.1 ? zones[2].color : palette().color(QPalette::WindowText));

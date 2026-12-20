@@ -25,7 +25,7 @@ FrameRing::FrameRing(const std::string& name, std::size_t maxPixels)
   for (std::uint32_t i = 0; i < kSlots; ++i) std::memset(slotAt(region, slotBytes_, i), 0, kSlotHeader);
 }
 
-int FrameRing::write(const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, double stamp, std::uint64_t frame) {
+int FrameRing::write(const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, double stamp, std::uint64_t frame, std::size_t pitch) {
   const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
   if (bytes > maxPixels_ * 4) return -1;
   const std::uint32_t index = next_;
@@ -39,7 +39,9 @@ int FrameRing::write(const std::uint8_t* pixels, std::uint32_t width, std::uint3
   put(slot, offset::height, height);
   put(slot, offset::stamp, stamp);
   put(slot, offset::frame, frame);
-  std::memcpy(slot + kSlotHeader, pixels, bytes);
+  const std::size_t row = static_cast<std::size_t>(width) * 4;
+  if (!pitch || pitch == row) std::memcpy(slot + kSlotHeader, pixels, bytes);
+  else for (std::uint32_t y = 0; y < height; ++y) std::memcpy(slot + kSlotHeader + y * row, pixels + y * pitch, row);
   seq.store(start + 2, std::memory_order_release);  // even: complete
   return static_cast<int>(index);
 }

@@ -178,6 +178,7 @@ void Compositor::load(json::Value project) {
   loaded_ = std::move(project);
   project_ = loaded_;
   index();
+  collectMasks();
 }
 
 void Compositor::index() {
@@ -215,6 +216,31 @@ Compositor::Size Compositor::sizeOf(const gpu::Texture* texture) const {
   const auto found = sizes_.find(texture);
   return found != sizes_.end() ? found->second : Size{};
 }
+
+namespace {
+// A "yuv" frame (media::VideoFrame) to RGB. The planes have their top row
+// first, the target its bottom row.
+constexpr const char* kYuvFragment = R"(#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D uLuma;
+uniform sampler2D uChroma;
+uniform sampler2D uChromaR;
+uniform bool uPairs;
+uniform vec2 uShift;
+uniform vec4 uRed;
+uniform vec4 uGreen;
+uniform vec4 uBlue;
+void main() {
+  vec2 at = vec2(uv.x, 1.0-uv.y);
+  vec2 chroma = texture(uChroma,at+uShift).rg;
+  if (!uPairs) chroma.g = texture(uChromaR,at+uShift).r;
+  vec4 code = vec4(texture(uLuma,at).r, chroma, 1.0);
+  frag = vec4(clamp(vec3(dot(code,uRed),dot(code,uGreen),dot(code,uBlue)),0.0,1.0),1.0);
+}
+)";
+}  // namespace
 
 gpu::Program& Compositor::program(const std::string& key, const std::string& fragment, gpu::Blend blend) {
   auto& slot = programs_[key];
@@ -344,8 +370,7 @@ gpu::Texture* Compositor::liveSource(const json::Value& clip, const SourceDefini
     fresh = live.input->take(live.sequence, live.frame);
   }
   if (fresh) {
-    if (live.texture && live.texture->width() == live.frame.width && live.texture->height() == live.frame.height) device_.update(*live.texture, live.frame.pixels.data());
-    else live.texture = device_.createTexture(live.frame.width, live.frame.height, live.frame.pixels.data());
+    device_.fill(live.texture, live.frame.width, live.frame.height, live.frame.pixels.data());
   }
   if (const std::string problem = live.input->error(); !problem.empty()) report("live:" + problem);
   return live.texture ? drawMedia(clip, *live.texture, live.texture->width(), live.texture->height(), live.frame.alpha) : nullptr;
@@ -551,6 +576,74 @@ gpu::Texture* Compositor::legacyEffect(gpu::Texture* current, const json::Value&
   return target;
 }
 
+template <class T, class Load>
+std::shared_ptr<T> Compositor::opened(const std::string& name, Load load) {
+  if (!asyncCompile_) return std::make_shared<T>(load());
+  Opening& item = openings_[name];
+  item.asked = frameIndex_;
+  if (!item.result.valid()) {
+    item.result = std::async(std::launch::async, [load = std::move(load)]() -> std::shared_ptr<void> { return std::make_shared<T>(load()); }).share();
+    return nullptr;
+  }
+  if (item.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return nullptr;
+  auto out = std::static_pointer_cast<T>(item.result.get());
+  openings_.erase(name);
+  return out;
+}
+
+void Compositor::forgetOpenings() {
+  std::vector<std::shared_future<std::shared_ptr<void>>> movies;
+  std::erase_if(openings_, [&](auto& item) {
+    auto& [name, entry] = item;
+    if (entry.asked + 600 >= frameIndex_ || entry.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    if (name[0] == 'v' || name[0] == 's') movies.push_back(std::move(entry.result));  // they have threads to wait for
+    return true;
+  });
+  if (!movies.empty()) retiring_.push_back(std::async(std::launch::async, [movies = std::move(movies)]() mutable { movies.clear(); }));
+}
+
+void Compositor::retire(std::unique_ptr<media::FramePrefetcher> prefetch, std::shared_ptr<media::FfmpegVideo> ffmpeg, std::unique_ptr<media::MediaFile> file) {
+  if (!prefetch && !ffmpeg && !file) return;
+  struct Old { std::unique_ptr<media::MediaFile> file; std::shared_ptr<media::FfmpegVideo> ffmpeg; std::unique_ptr<media::FramePrefetcher> prefetch; };  // the worker stops first
+  auto old = std::make_shared<Old>(Old{std::move(file), std::move(ffmpeg), std::move(prefetch)});
+  if (!asyncCompile_) return;
+  std::erase_if(retiring_, [](const std::future<void>& done) { return done.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+  retiring_.push_back(std::async(std::launch::async, [old = std::move(old)]() mutable { old.reset(); }));
+}
+
+void Compositor::removeVideo(const std::string& id) {
+  if (const auto video = videos_.find(id); video != videos_.end()) {
+    retire(std::move(video->second.prefetch), std::move(video->second.ffmpeg), std::move(video->second.file));
+    videos_.erase(video);
+  }
+  if (const auto sequence = sequences_.find(id); sequence != sequences_.end()) {
+    retire(std::move(sequence->second.prefetch));
+    sequences_.erase(sequence);
+  }
+}
+
+// The images masks use, so a clip does not show uncut the first time it plays.
+void Compositor::collectMasks() {
+  coming_.clear();
+  if (!asyncCompile_) return;
+  const auto add = [this](const json::Value& owner) {
+    const json::Value* settings = owner.isObject() ? owner.find("mask") : nullptr;
+    if (!settings || !settings->isObject() || isFalse(get(*settings, "enabled"))) return;
+    const std::string key = "mask:" + string(*settings, "id"), path = string(*settings, "path");
+    if (path.empty() || images_.size() + coming_.size() >= maxMedia_) return;
+    if (const auto found = images_.find(key); found != images_.end() && found->second.path == path) return;
+    coming_.push_back({key, path});
+  };
+  add(project_);
+  if (const json::Value* groups = get(project_, "groups"); groups && groups->isArray()) for (const json::Value& group : groups->asArray()) add(group);
+  for (const json::Value& layer : project_.find("layers")->asArray()) {
+    add(layer);
+    const json::Value* decks = get(layer, "clips");
+    if (!decks || !decks->isObject()) continue;
+    for (const auto& [deck, slots] : decks->asObject()) if (slots.isArray()) for (const json::Value& clip : slots.asArray()) add(clip);
+  }
+}
+
 void Compositor::touchMedia(char kind, const std::string& key, const std::string& group) {
   MediaUse& use = mediaUse_[std::string(1, kind) + key];
   use = {kind, key, group, ++mediaClock_, frameIndex_};
@@ -581,9 +674,9 @@ void Compositor::pruneMedia(const std::string& preparingGroup) {
       const MediaUse linked = use->second;
       use = mediaUse_.erase(use);
       if (linked.kind == 'i') images_.erase(linked.key);
-      else if (linked.kind == 'v') { if (auto video = videos_.find(linked.key); video != videos_.end()) { video->second.prefetch.reset(); videos_.erase(video); } }
+      else if (linked.kind == 'v') removeVideo(linked.key);
       else if (linked.kind == 'g') gifs_.erase(linked.key);
-      else if (linked.kind == 's') sequences_.erase(linked.key);
+      else if (linked.kind == 's') removeVideo(linked.key);
     }
   }
 }
@@ -592,26 +685,37 @@ const Compositor::MediaImage* Compositor::image(const std::string& key, const st
   touchMedia('i', key, key);
   auto& entry = images_[key];
   if (entry.path == path && (entry.texture || entry.failed)) return entry.failed ? nullptr : &entry;
+  const std::shared_ptr<MediaImage> loaded = opened<MediaImage>("i" + key + "\n" + path, [&device = device_, path] {
+    MediaImage entry;
+    entry.path = path;
+    try {
+      media::Image decoded = media::decodeImage(path);
+      // WebGL uploads with UNPACK_FLIP_Y: row 0 of the texture is the bottom row.
+      const std::size_t row = static_cast<std::size_t>(decoded.width) * 4;
+      std::vector<std::uint8_t> flipped(decoded.rgba.size());
+      for (std::uint32_t y = 0; y < decoded.height; ++y) std::copy_n(decoded.rgba.data() + row * (decoded.height - 1 - y), row, flipped.data() + row * y);
+      entry.texture = device.createTexture(decoded.width, decoded.height, flipped.data());
+      entry.width = decoded.width;
+      entry.height = decoded.height;
+      entry.hasAlpha = decoded.hasAlpha;
+    } catch (const std::exception& problem) {
+      entry.failed = true;
+      entry.error = problem.what();
+    }
+    return entry;
+  });
+  if (!loaded) return entry.texture ? &entry : nullptr;  // the one before stays until then
   struct Prune { Compositor& self; std::string group; ~Prune() { self.pruneMedia(group); } } prune{*this, key};
-  entry = MediaImage{};
-  entry.path = path;
-  try {
-    media::Image decoded = media::decodeImage(path);
-    // WebGL uploads with UNPACK_FLIP_Y: row 0 of the texture is the bottom row.
-    const std::size_t row = static_cast<std::size_t>(decoded.width) * 4;
-    std::vector<std::uint8_t> flipped(decoded.rgba.size());
-    for (std::uint32_t y = 0; y < decoded.height; ++y) std::copy_n(decoded.rgba.data() + row * (decoded.height - 1 - y), row, flipped.data() + row * y);
-    entry.texture = device_.createTexture(decoded.width, decoded.height, flipped.data());
-    entry.width = decoded.width;
-    entry.height = decoded.height;
-    entry.hasAlpha = decoded.hasAlpha;
-  } catch (const std::exception& problem) {
-    entry.failed = true;
-    entry.error = problem.what();
-    report("media:" + path + ": " + entry.error);
-    return nullptr;
-  }
+  entry = std::move(*loaded);
+  if (entry.failed) { report("media:" + path + ": " + entry.error); return nullptr; }
   return &entry;
+}
+
+json::Value Compositor::prepareImage(const std::string& key, const std::string& path) {
+  const MediaImage* entry = image(key, path);
+  if (opening("i" + key + "\n" + path)) return {};
+  if (!entry) throw std::runtime_error("Cannot read " + path + ".");
+  return json::Object{{"nativeWidth", static_cast<double>(entry->width)}, {"nativeHeight", static_cast<double>(entry->height)}, {"hasAlpha", entry->hasAlpha}};
 }
 
 // _source() for an image clip: the SOURCE pass with uSource 0, and the fit
@@ -625,23 +729,28 @@ Compositor::Gif* Compositor::openGif(const std::string& key, const std::string& 
   touchMedia('g', key, clipId);
   Gif& gif = gifs_[key];
   if (gif.path == path && (gif.animation || gif.failed)) return gif.failed ? nullptr : &gif;
+  const std::shared_ptr<Gif> loaded = opened<Gif>("g" + key + "\n" + path, [path, clipId] {
+    Gif gif;
+    gif.path = path;
+    gif.clipId = clipId;
+    try {
+      gif.animation = media::GifAnimation::open(path);
+    } catch (const std::exception& problem) {
+      gif.failed = true;
+      gif.error = problem.what();
+    }
+    return gif;
+  });
+  if (!loaded) return nullptr;
   struct Prune { Compositor& self; std::string group; ~Prune() { self.pruneMedia(group); } } prune{*this, clipId};
-  gif = Gif{};
-  gif.path = path;
-  gif.clipId = clipId;
-  try {
-    gif.animation = media::GifAnimation::open(path);
-  } catch (const std::exception& problem) {
-    gif.failed = true;
-    gif.error = problem.what();
-    report("media:" + path + ": " + gif.error);
-    return nullptr;
-  }
+  gif = std::move(*loaded);
+  if (gif.failed) { report("media:" + path + ": " + gif.error); return nullptr; }
   return &gif;
 }
 
 json::Value Compositor::prepareGif(const std::string& key, const std::string& clipId, const std::string& path) {
   Gif* gif = openGif(key, clipId, path);
+  if (opening("g" + key + "\n" + path)) return {};
   if (!gif) throw std::runtime_error(gifs_[key].error);
   const media::GifAnimation& animation = *gif->animation;
   json::Object info{{"nativeWidth", static_cast<double>(animation.width())}, {"nativeHeight", static_cast<double>(animation.height())}, {"hasAlpha", animation.hasAlpha()},
@@ -668,7 +777,7 @@ gpu::Texture* Compositor::imageSource(const json::Value& clip, double time) {
       const std::size_t row = static_cast<std::size_t>(animation.width()) * 4;
       std::vector<std::uint8_t> flipped(pixels.size());
       for (std::uint32_t y = 0; y < animation.height(); ++y) std::copy_n(pixels.data() + row * (animation.height() - 1 - y), row, flipped.data() + row * y);
-      gif->texture = device_.createTexture(animation.width(), animation.height(), flipped.data());
+      device_.fill(gif->texture, animation.width(), animation.height(), flipped.data());
       gif->uploaded = static_cast<std::int64_t>(index);
     }
     shown = {gif->texture.get(), animation.width(), animation.height(), animation.hasAlpha()};
@@ -702,10 +811,19 @@ gpu::Texture* Compositor::drawMedia(const json::Value& clip, const gpu::Texture&
 Compositor::Video* Compositor::openVideo(const std::string& id, const std::string& path) {
   touchMedia('v', id, id);
   Video& video = videos_[id];
-  if (video.path == path && (video.file || video.failed)) return video.failed ? nullptr : &video;
+  if (video.path == path && (video.file || video.ffmpeg || video.failed)) return video.failed ? nullptr : &video;
+  const std::shared_ptr<Video> loaded = opened<Video>("v" + id + "\n" + path, [path, hardware = hardwareVideo_] { return loadVideo(path, hardware); });
+  if (!loaded) return nullptr;
   struct Prune { Compositor& self; std::string group; ~Prune() { self.pruneMedia(group); } } prune{*this, id};
-  video.prefetch.reset();  // its worker reads the old file
-  video = Video{};
+  retire(std::move(video.prefetch), std::move(video.ffmpeg), std::move(video.file));
+  video = std::move(*loaded);
+  if (video.failed) { report("media:" + path + ": " + video.error); return nullptr; }
+  return &video;
+}
+
+Compositor::Video Compositor::loadVideo(const std::string& path, bool hardware) {
+  (void)hardware;
+  Video video;
   video.path = path;
   try {
     // HAP and DXV take the GPU path; everything else (or a file the MOV
@@ -722,12 +840,12 @@ Compositor::Video* Compositor::openVideo(const std::string& id, const std::strin
     else {
 #ifdef PRISM_HAS_FFMPEG
       video.file.reset();
-      video.ffmpeg = std::make_shared<media::FfmpegVideo>(path);
+      video.ffmpeg = std::make_shared<media::FfmpegVideo>(path, hardware);
       video.movie = video.ffmpeg->movie();
       video.codec = "ffmpeg:" + video.ffmpeg->codec();
       video.hasAlpha = video.ffmpeg->hasAlpha();
       video.prefetch = std::make_unique<media::FramePrefetcher>([decoder = video.ffmpeg](std::size_t index) { return decoder->decode(index); }, video.movie.count);
-      return &video;
+      return video;
 #else
       if (!demuxError.empty()) throw media::MediaError(demuxError);
       throw media::MediaError("The " + video.movie.fourcc + " codec needs FFmpeg decoding, which this engine was built without.");
@@ -762,18 +880,21 @@ Compositor::Video* Compositor::openVideo(const std::string& id, const std::strin
     video.error = problem.what();
     video.prefetch.reset();
     video.file.reset();
-    report("media:" + path + ": " + video.error);
-    return nullptr;
   }
-  return &video;
+  return video;
 }
 
 json::Value Compositor::prepareVideo(const std::string& id, const std::string& path) {
   Video* video = openVideo(id, path);
+  if (opening("v" + id + "\n" + path)) return {};
   if (!video) throw std::runtime_error(videos_[id].error);
   return json::Object{{"nativeWidth", static_cast<double>(video->movie.width)}, {"nativeHeight", static_cast<double>(video->movie.height)},
                       {"frames", static_cast<double>(video->movie.count)}, {"duration", video->movie.duration}, {"frameRate", video->movie.frameRate},
-                      {"codec", video->codec}, {"fourcc", video->movie.fourcc}, {"hasAlpha", video->hasAlpha}};
+                      {"codec", video->codec}, {"fourcc", video->movie.fourcc}, {"hasAlpha", video->hasAlpha},
+#ifdef PRISM_HAS_FFMPEG
+                      {"hardware", video->ffmpeg && video->ffmpeg->hardware()},
+#endif
+  };
 }
 
 // _syncGpu() and _uploadGpu(): the frame for the transport time, decoded and
@@ -799,8 +920,14 @@ gpu::Texture* Compositor::videoSource(const json::Value& clip, double time, doub
   const int direction = voice && voice->direction < 0 ? -1 : 1;
   video->paused = !moving;
   const std::string loop = string(clip, "loop", "loop");
+  // Backwards, FFmpeg movies come a stretch at a time: enough frames wait to
+  // cover the decoding of the next one.
+  std::size_t ahead = 6;
+#ifdef PRISM_HAS_FFMPEG
+  if (video->ffmpeg && direction < 0) ahead = std::max<std::size_t>(ahead, std::min<std::size_t>(video->ffmpeg->backwardFrames(), 45));
+#endif
   video->prefetch->request({static_cast<std::size_t>(video->wantIndex), direction, std::max<std::size_t>(1, static_cast<std::size_t>(std::floor(rate * movie.frameRate / 60))),
-                            moving ? 6u : 0u, first, std::max(first, last), loop.empty() || loop == "loop"});
+                            moving ? ahead : 0u, first, std::max(first, last), loop.empty() || loop == "loop"});
   if (const std::string failure = video->prefetch->takeError(); !failure.empty()) report("media:" + path + ": cannot decode: " + failure);
   // The wanted frame when decoded; test rendering decodes it now, live
   // rendering keeps showing the frame the playhead passed most recently.
@@ -818,17 +945,39 @@ gpu::Texture* Compositor::videoSource(const json::Value& clip, double time, doub
       const media::VideoFrame& frame = *decoded;
       if (frame.layout == "raw-rgba") {
         // An FFmpeg frame: RGBA pixels straight into the video texture.
-        if (!video->texture || video->texture->width() != movie.width || video->texture->height() != movie.height)
-          video->texture = device_.createTexture(movie.width, movie.height, frame.planes[0].data.data());
-        else
-          device_.update(*video->texture, frame.planes[0].data.data());
+        device_.fill(video->texture, movie.width, movie.height, frame.planes[0].data.data());
         video->presented = showIndex;
         video->prefetch->presented(index);
         video->currentTime = movie.times[index];
         return drawMedia(clip, *video->texture, movie.width, movie.height, video->hasAlpha);
       }
-      video->planes.clear();
-      for (const media::Plane& plane : frame.planes) video->planes.push_back(device_.createCompressedTexture(plane.format, plane.width, plane.height, plane.data.data(), plane.data.size()));
+      if (frame.layout == "yuv") {
+        // An FFmpeg frame as the codec has it: its planes, kept for the next one.
+        std::string shape;
+        for (const media::Plane& plane : frame.planes) shape += plane.format + std::to_string(plane.width) + "x" + std::to_string(plane.height) + ";";
+        if (shape != video->shape) { video->planes.clear(); video->shape = shape; }
+        for (std::size_t k = 0; k < frame.planes.size(); ++k) {
+          const media::Plane& plane = frame.planes[k];
+          if (k < video->planes.size()) device_.updatePlane(*video->planes[k], plane.data.data());
+          else video->planes.push_back(device_.createPlane(plane.format, plane.width, plane.height, plane.data.data()));
+        }
+        if (!video->texture || video->texture->width() != movie.width || video->texture->height() != movie.height) video->texture = device_.createTexture(movie.width, movie.height);
+        const auto row = [&](std::size_t at) { return std::vector<double>(frame.yuv.begin() + static_cast<std::ptrdiff_t>(4 * at), frame.yuv.begin() + static_cast<std::ptrdiff_t>(4 * at + 4)); };
+        device_.draw(program("video-yuv", kYuvFragment), *video->texture, {{"uPairs", {frame.planes.size() == 2 ? 1.0 : 0.0}}, {"uShift", frame.shift}, {"uRed", row(0)}, {"uGreen", row(1)}, {"uBlue", row(2)}},
+                     {{"uLuma", video->planes[0].get()}, {"uChroma", video->planes[1].get()}, {"uChromaR", video->planes.back().get()}});
+        video->presented = showIndex;
+        video->prefetch->presented(index);
+        video->currentTime = movie.times[index];
+        return drawMedia(clip, *video->texture, movie.width, movie.height, video->hasAlpha);
+      }
+      std::string shape;
+      for (const media::Plane& plane : frame.planes) shape += plane.format + std::to_string(plane.width) + "x" + std::to_string(plane.height) + ":" + std::to_string(plane.data.size()) + ";";
+      if (shape != video->shape) { video->planes.clear(); video->shape = shape; }
+      for (std::size_t k = 0; k < frame.planes.size(); ++k) {
+        const media::Plane& plane = frame.planes[k];
+        if (k < video->planes.size()) device_.updateCompressed(*video->planes[k], plane.data.data());
+        else video->planes.push_back(device_.createCompressedTexture(plane.format, plane.width, plane.height, plane.data.data(), plane.data.size()));
+      }
       static const std::map<std::string, int> layouts{{"rgba", 0}, {"rgb", 1}, {"ycocg", 2}, {"ycocg-alpha", 3}, {"matte", 4}, {"rgba-premultiplied", 5}, {"ycocg-planar", 6}, {"ycocg-planar-alpha", 7}};
       if (!video->texture || video->texture->width() != movie.width || video->texture->height() != movie.height) video->texture = device_.createTexture(movie.width, movie.height);
       gpu::UniformValues uniforms{{"uLayout", {static_cast<double>(layouts.count(frame.layout) ? layouts.at(frame.layout) : 0)}}};
@@ -858,8 +1007,8 @@ Compositor::Sequence* Compositor::openSequence(const std::string& id, const std:
   touchMedia('s', id, id);
   Sequence& sequence = sequences_[id];
   if (sequence.path == path && sequence.fps == fps && (sequence.frames.count || sequence.failed)) return sequence.failed ? nullptr : &sequence;
-  struct Prune { Compositor& self; std::string group; ~Prune() { self.pruneMedia(group); } } prune{*this, id};
-  sequence = Sequence{};
+  const std::shared_ptr<Sequence> loaded = opened<Sequence>("s" + id + "\n" + path + "\n" + std::to_string(fps), [path, fps] {
+  Sequence sequence;
   sequence.path = path;
   sequence.fps = fps;
   try {
@@ -871,17 +1020,43 @@ Compositor::Sequence* Compositor::openSequence(const std::string& id, const std:
     sequence.width = first.width;
     sequence.height = first.height;
     sequence.hasAlpha = first.hasAlpha;
+    // Pictures decode on a worker, like a movie's frames.
+    sequence.prefetch = std::make_unique<media::FramePrefetcher>([frames = sequence.frames](std::size_t index) {
+      const std::string file = frames.framePath(static_cast<std::uint32_t>(index));
+      try {
+        const media::Image decoded = media::decodeImage(file);
+        const std::size_t row = static_cast<std::size_t>(decoded.width) * 4;
+        media::Plane plane;
+        plane.format = "rgba8";
+        plane.width = plane.extentWidth = decoded.width;
+        plane.height = plane.extentHeight = decoded.height;
+        plane.data.resize(decoded.rgba.size());
+        for (std::uint32_t y = 0; y < decoded.height; ++y) std::copy_n(decoded.rgba.data() + row * (decoded.height - 1 - y), row, plane.data.data() + row * y);
+        media::VideoFrame frame;
+        frame.layout = "raw-rgba";
+        frame.planes.push_back(std::move(plane));
+        return frame;
+      } catch (const std::exception& problem) {
+        throw media::DecodeError(file + ": " + problem.what());
+      }
+    }, sequence.frames.count);
   } catch (const std::exception& problem) {
     sequence.failed = true;
     sequence.error = problem.what();
-    report("media:" + path + ": " + sequence.error);
-    return nullptr;
   }
+  return sequence;
+  });
+  if (!loaded) return nullptr;
+  struct Prune { Compositor& self; std::string group; ~Prune() { self.pruneMedia(group); } } prune{*this, id};
+  retire(std::move(sequence.prefetch));
+  sequence = std::move(*loaded);
+  if (sequence.failed) { report("media:" + path + ": " + sequence.error); return nullptr; }
   return &sequence;
 }
 
 json::Value Compositor::prepareSequence(const std::string& id, const std::string& path, double fps) {
   Sequence* sequence = openSequence(id, path, fps);
+  if (opening("s" + id + "\n" + path + "\n" + std::to_string(fps))) return {};
   if (!sequence) throw std::runtime_error(sequences_[id].error);
   return json::Object{{"nativeWidth", static_cast<double>(sequence->width)}, {"nativeHeight", static_cast<double>(sequence->height)}, {"hasAlpha", sequence->hasAlpha},
                       {"frames", static_cast<double>(sequence->frames.count)}, {"duration", sequence->frames.count / fps}, {"frameRate", fps}};
@@ -898,19 +1073,34 @@ gpu::Texture* Compositor::sequenceSource(const json::Value& clip, double time, d
   const double duration = sequence->frames.count / fps, timelineDuration = number(get(clip, "duration"), duration);
   const double wanted = std::clamp(std::isfinite(time) ? time : position * timelineDuration, 0.0, std::max(0.0, duration - 1e-6));
   sequence->wantIndex = std::min<std::int64_t>(static_cast<std::int64_t>(std::floor(wanted * fps + 1e-6)), static_cast<std::int64_t>(sequence->frames.count) - 1);
-  if (sequence->wantIndex != sequence->presented || !sequence->texture) {
-    const std::string frame = sequence->frames.framePath(static_cast<std::uint32_t>(sequence->wantIndex));
+  const Voice* voice = currentVoice_;
+  const double rate = std::abs(voice && voice->hasRate ? voice->rate : number(get(clip, "speed"), 1));
+  const bool moving = !truthy(get(project_, "paused")) && !truthy(get(clip, "paused")) && (!voice || voice->playing) && number(get(clip, "direction"), 1) != 0 && rate > 0;
+  const int direction = voice && voice->direction < 0 ? -1 : 1;
+  const auto frameOf = [&](double seconds) { return static_cast<std::size_t>(std::clamp(std::floor(seconds * fps + 1e-6), 0.0, static_cast<double>(sequence->frames.count) - 1)); };
+  const std::size_t first = frameOf(number(get(clip, "inPoint"), 0) * timelineDuration), last = frameOf(number(get(clip, "outPoint"), 1) * timelineDuration - 1e-6);
+  const std::string loop = string(clip, "loop", "loop");
+  if (asyncCompile_)  // test rendering decodes what it draws, nothing else
+    sequence->prefetch->request({static_cast<std::size_t>(sequence->wantIndex), direction, std::max<std::size_t>(1, static_cast<std::size_t>(std::floor(rate * fps / 60))), moving ? 6u : 0u, first, std::max(first, last), loop.empty() || loop == "loop"});
+  if (const std::string failure = sequence->prefetch->takeError(); !failure.empty()) report("media:" + failure);
+  std::shared_ptr<const media::VideoFrame> decoded = sequence->prefetch->frame(static_cast<std::size_t>(sequence->wantIndex));
+  std::int64_t showIndex = sequence->wantIndex;
+  if (!decoded && asyncCompile_) {
+    showIndex = sequence->prefetch->closest(static_cast<std::size_t>(sequence->wantIndex), direction, sequence->presented);
+    if (showIndex >= 0 && showIndex != sequence->presented) decoded = sequence->prefetch->frame(static_cast<std::size_t>(showIndex));
+    if (!decoded && !sequence->texture) return nullptr;  // nothing decoded yet
+  }
+  if (showIndex != sequence->presented || !sequence->texture) {
     try {
-      const media::Image decoded = media::decodeImage(frame);
-      const std::size_t row = static_cast<std::size_t>(decoded.width) * 4;
-      std::vector<std::uint8_t> flipped(decoded.rgba.size());
-      for (std::uint32_t y = 0; y < decoded.height; ++y) std::copy_n(decoded.rgba.data() + row * (decoded.height - 1 - y), row, flipped.data() + row * y);
-      sequence->texture = device_.createTexture(decoded.width, decoded.height, flipped.data());
-      sequence->width = decoded.width;
-      sequence->height = decoded.height;
-      sequence->presented = sequence->wantIndex;
+      if (!decoded) decoded = sequence->prefetch->decodeNow(static_cast<std::size_t>(showIndex));
+      const media::Plane& picture = decoded->planes[0];
+      device_.fill(sequence->texture, picture.width, picture.height, picture.data.data());
+      sequence->width = picture.width;
+      sequence->height = picture.height;
+      sequence->presented = showIndex;
+      sequence->prefetch->presented(static_cast<std::size_t>(showIndex));
     } catch (const std::exception& problem) {
-      report("media:" + frame + ": " + problem.what());
+      report(std::string("media:") + problem.what());
       if (!sequence->texture) return nullptr;
     }
   }
@@ -944,7 +1134,7 @@ gpu::Texture* Compositor::canvasSource(const json::Value& clip, const SourceDefi
   const std::size_t row = static_cast<std::size_t>(width_) * 4;
   std::vector<std::uint8_t> flipped(pixels->size());
   for (std::uint32_t y = 0; y < height_; ++y) std::copy_n(pixels->data() + row * (height_ - 1 - y), row, flipped.data() + row * y);
-  source.texture = device_.createTexture(width_, height_, flipped.data());
+  device_.fill(source.texture, width_, height_, flipped.data());
   const bool red = !isFalse(get(clip, "red")), green = !isFalse(get(clip, "green")), blue = !isFalse(get(clip, "blue"));
   device_.draw(program("source", catalog_.pass("source")), *targets_[0],
                {{"uSource", {0}}, {"uTime", {0}}, {"uColor", {0, 0, 0}}, {"uFit", {1, 1}}, {"uAspect", {static_cast<double>(width_) / height_}},
@@ -997,7 +1187,7 @@ json::Value Compositor::state() const {
                                      {"width", static_cast<double>(video.movie.width)}, {"height", static_cast<double>(video.movie.height)}, {"duration", video.movie.duration}};
   json::Object canvas;
   for (const auto& [id, source] : canvasSources_) canvas[id] = json::Object{{"layoutCount", static_cast<double>(source.animator ? source.animator->layoutCount() : 0)}};
-  return json::Object{{"feedback", feedback}, {"generatorClocks", clocks}, {"layerCache", cached}, {"media", static_cast<double>(mediaCount())}, {"images", [&] { json::Array keys; for (const auto& [key, entry] : images_) { (void)entry; keys.push_back(key); } return keys; }()}, {"mediaLimit", static_cast<double>(maxMedia_)}, {"canvasSources", canvas}, {"videos", videos}, {"gifs", gifs}, {"sequences", sequences}};
+  return json::Object{{"feedback", feedback}, {"generatorClocks", clocks}, {"layerCache", cached}, {"media", static_cast<double>(mediaCount())}, {"images", [&] { json::Array keys; for (const auto& [key, entry] : images_) { (void)entry; keys.push_back(key); } return keys; }()}, {"openings", static_cast<double>(openings_.size())}, {"mediaLimit", static_cast<double>(maxMedia_)}, {"canvasSources", canvas}, {"videos", videos}, {"gifs", gifs}, {"sequences", sequences}};
 }
 
 // _routerSource(): the composition below this layer, or the cached output of
@@ -1088,6 +1278,17 @@ const gpu::Texture* Compositor::clipPicture(const std::string& clipId, double ti
     }
   }
   return nullptr;
+}
+
+const gpu::Texture* Compositor::effectPicture(const json::Value& effect) {
+  if (!output() || !effect.isObject()) return nullptr;
+  for (auto* texture : {&clipPicture_, &effectInput_})
+    if (!*texture || (*texture)->width() != width_ || (*texture)->height() != height_) *texture = device_.createTexture(width_, height_);
+  copy(*output(), *effectInput_, 1);
+  const json::Value owner = json::Object{{"id", "effect-preview"}, {"effects", json::Array{effect}}};
+  gpu::Texture* picture = process(effectInput_.get(), owner, "composition");
+  copy(*picture, *clipPicture_, 1);
+  return clipPicture_.get();
 }
 
 gpu::Texture* Compositor::renderLayer(const json::Value& layer, const std::vector<Voice>& voices, double now) {
@@ -1350,7 +1551,14 @@ void Compositor::render(const json::Value& voicesJson, double now, double beat, 
     project_ = loaded_;
     index();
   }
+  // Two at a time: a project may name many.
+  for (std::size_t at = 0; at < std::min<std::size_t>(2, coming_.size());) {
+    image(coming_[at].first, coming_[at].second);
+    if (opening("i" + coming_[at].first + "\n" + coming_[at].second)) ++at;
+    else coming_.erase(coming_.begin() + static_cast<std::ptrdiff_t>(at));
+  }
   ++frameIndex_;
+  forgetOpenings();
   std::erase_if(lives_, [this](const auto& item) { return item.second.used + 180 < frameIndex_; });
   now_ = now;
   isf_->beginFrame();

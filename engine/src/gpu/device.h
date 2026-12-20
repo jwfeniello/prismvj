@@ -103,13 +103,25 @@ class Device {
   const std::string& backend() const { return backend_; }
   const std::string& adapter() const { return adapter_; }
 
-  // `pixels` (optional) holds width * height RGBA8 texels, row 0 first.
+  // `pixels` (optional) holds width * height RGBA8 texels, row 0 first. Without
+  // them it starts transparent, cleared through the context: render thread only.
   std::unique_ptr<Texture> createTexture(std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels = nullptr, Format format = Format::RGBA8);
 
   // A compressed texture from DXT/BC block data (rows of 4x4 blocks, top row
   // first): dxt1, dxt5, ycocg (DXT5), bc4, bc5, bc7, bc6u, bc6s. `width` and
   // `height` are whole multiples of 4. Sampled only (not a render target).
+  // Render thread only, like createPlane: made empty and then filled, because a
+  // texture made with its data stops the driver for 5-20 ms.
   std::unique_ptr<Texture> createCompressedTexture(const std::string& format, std::uint32_t width, std::uint32_t height, const std::uint8_t* blocks, std::size_t size);
+
+  // One plane of a video frame: r8, r16, rg8 or rg16 texels, rows packed, row
+  // 0 first. Sampled only. updatePlane replaces its texels.
+  std::unique_ptr<Texture> createPlane(const std::string& format, std::uint32_t width, std::uint32_t height, const std::uint8_t* texels);
+  void updatePlane(Texture& plane, const std::uint8_t* texels);
+  void updateCompressed(Texture& texture, const std::uint8_t* blocks);
+  // An RGBA8 texture of this size holding `pixels`, reusing `slot` when it
+  // fits. Render thread only; for pictures that change while they play.
+  void fill(std::unique_ptr<Texture>& slot, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels);
 
   // Compiles GLSL ES 3.00 sources. Throws TranslateError or std::runtime_error.
   std::unique_ptr<Program> createProgram(const std::string& vertexGlsl, const std::string& fragmentGlsl, Filter filter = Filter::Linear, Blend blend = Blend::None);
@@ -129,6 +141,11 @@ class Device {
   void drawMesh(const Program& program, Texture& target, const Mesh& mesh, const UniformValues& uniforms, const TextureBindings& textures);
   // Replaces the texels of an RGBA8 texture (width * height * 4 bytes, row 0 first).
   void update(Texture& texture, const std::uint8_t* pixels);
+  // Times what the GPU does between the two calls. gpuMs: the newest result
+  // that is in (a few frames old), 0 before the first.
+  void beginTiming();
+  void endTiming();
+  double gpuMs() const;
   // Copies a whole texture of the same size and format.
   void copy(const Texture& source, Texture& target);
 

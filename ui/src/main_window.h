@@ -1,6 +1,7 @@
-// The main window of the stage 3A shell: the program monitor and the layer
-// inspector side by side over the clip bank, in splitters whose sizes are
-// remembered; toasts for engine errors; preferences and project files.
+// The main window: the clip bank with the deck and transport bars on top;
+// below them the monitors, the inspectors and the browser side by side, in
+// splitters whose sizes are remembered; toasts for engine errors; preferences
+// and project files.
 #pragma once
 
 #include <QElapsedTimer>
@@ -15,6 +16,7 @@
 #include "engine_connection.h"
 #include "engine_status.h"
 #include "level_meter.h"
+#include "link_session.h"
 #include "frame_monitor.h"
 #include "inspector.h"
 #include <functional>
@@ -27,10 +29,12 @@
 #include "controllers.h"
 #include "midi_io.h"
 #include "output_editor.h"
+#include "control_outputs.h"
 #include "prolink_panel.h"
 #include "shortcuts_panel.h"
 #include "project_state.h"
 #include "toasts.h"
+#include "workspace.h"
 
 class QAction;
 class QLabel;
@@ -69,6 +73,13 @@ class MainWindow : public QMainWindow {
   QAction* recordAction() const { return record_; }
   void saveSnapshot();
   void saveClipSnapshot(const QString& clipId);
+  // Clips: cut or copy the selected ones, paste them at the selected slot.
+  void copyClips(bool cut);
+  void pasteClips();
+  int selectedColumn() const { return slot_; }
+  // Files for a slot, a mask or a paired sound; the defaults ask.
+  std::function<QStringList(const QString& title, const QString& filter, bool several)> chooseFiles;
+  std::function<double()> chooseRate;  // of an image sequence
   // The crossfader's A and B buttons, as project.crossfaderBehaviour says.
   void crossfaderButton(char side, bool down);
   // Looks for missing media under `folder` by name; returns what it found.
@@ -76,19 +87,28 @@ class MainWindow : public QMainWindow {
   Relinked relinkFrom(const QString& folder);
 
   ProjectState& state() { return state_; }
+  double now() const { return clock_.nsecsElapsed() / 1e9; }  // the clock of the transport
   EngineConnection& engine() { return engine_; }
   ClipGrid* clipGrid() const { return grid_; }
-  QTabBar* deckBar() const { return decks_; }
+  QTabBar* deckBar() const { return deckRow_->decks(); }
+  TransportBar* transportBar() const { return transport_; }
+  DeckBar* deckRow() const { return deckRow_; }
+  BrowserPanel* browser() const { return browser_; }
+  MonitorPanel* monitors() const { return monitors_; }
   ProLinkPanel* prolinkPanel() const { return prolink_; }
   // Chooses a source for "Add source…"; the default opens the source browser.
   std::function<QString()> chooseSource;
-  QDockWidget* prolinkDock() const { return prolinkDock_; }
   FilesPanel* filesPanel() const { return files_; }
   ShortcutsPanel* shortcutsPanel() const { return shortcuts_; }
+  ControlOutputs* controlOutputs() const { return controlOutputs_; }
+  // What a shortcut on this control drives, or "" (a click while one is learned).
+  QString shortcutTarget(QWidget* widget, const QPoint& at) const;
   ConverterPanel* converterPanel() const { return converter_; }
   // An action path from a shortcut (action/column/<n>, action/clip/<id>,
-  // action/layer/<id>/clear, action/deck/<id>, action/composition/clear).
+  // action/layer/<id>/clear, action/deck/<id>, action/composition/clear, …).
   void runAction(const std::string& path, bool pressed);
+  // Whether the clip or deck of an action is on, for feedback.
+  bool actionState(const std::string& path);
   // Engine events from OSC and DMX inputs (osc.message, dmx.input).
   void handleOsc(const json::Value& message);
   void handleDmx(const json::Value& frame);
@@ -112,7 +132,14 @@ class MainWindow : public QMainWindow {
   FrameMonitor* monitor() const { return monitor_; }
   Toasts* toasts() const { return toasts_; }
   QSplitter* mainSplitter() const { return vertical_; }
-  QSplitter* topSplitter() const { return horizontal_; }
+  QSplitter* panelSplitter() const { return horizontal_; }
+  // Adds an effect to the panel used last: the clip, or what the tabs show.
+  bool addEffect(const QString& type, bool audio, const QString& preset = {});
+  // Ableton Link. setLink replaces the session (tests never join a real one).
+  void setLink(std::unique_ptr<LinkSession> session);
+  void enableLink(bool on);
+  // Pictures of clips are asked for as they are needed.
+  void updatePictures();
   std::uint64_t projectLoads() const { return projectLoads_; }
   std::uint64_t patchesSent() const { return patches_; }
   // "texture" or "ring": how program frames reach the monitor.
@@ -135,7 +162,13 @@ class MainWindow : public QMainWindow {
   void rebuildDecks();
   void report(const QString& error);
   void showPreferences();
-  double now() const { return clock_.nsecsElapsed() / 1e9; }
+  void stepColumn(int step);
+  void stepClip(const std::string& layerId, int step);
+  void configureDmx();
+  void configureAudioOutput();
+  double oscSentAt_ = 0;
+  ControlOutputs* controlOutputs_ = nullptr;
+  void applyView();  // the interface settings of the preferences
 
   ProjectState state_;
   EngineConnection engine_;
@@ -178,9 +211,39 @@ class MainWindow : public QMainWindow {
   FrameMonitor* monitor_ = nullptr;
   Inspector* inspector_ = nullptr;
   ClipGrid* grid_ = nullptr;
-  QTabBar* decks_ = nullptr;
+  DeckBar* deckRow_ = nullptr;
+  TransportBar* transport_ = nullptr;
+  MonitorPanel* monitors_ = nullptr;
+  BrowserPanel* browser_ = nullptr;
+  QLabel *clockLabel_ = nullptr, *versionLabel_ = nullptr;
+  std::unique_ptr<LinkSession> link_;
+  LinkState linkState_;
+  double linkTempo_ = 0;  // the tempo last taken from, or given to, the session
+  void followLink();
+  void linkTempoChanged();
+  bool clipScope_ = true;  // the clip panel was used last
+  // What a clip's picture was made from, to make it again when that changed.
+  QHash<QString, QByteArray> pictured_;
+  QHash<QString, int> pictureTries_;
+  bool pictureWaits_ = false, previewWaits_ = false, waveWaits_ = false;
+  QHash<QString, QString> heard_;  // clip id -> the file whose waveform it shows
+  void updateWaveforms();
+  QTimer pictureTimer_, previewTimer_;
+  QString previewClip_;
+  double previewSince_ = 0;
+  int column_ = -1, slot_ = -1;
+  void importInto(const QString& layerId, int column, bool sequence);
+  void addSnapshot(const QString& path);
+  void triggerColumn(int column);
+  void columnActions(int column, const QPoint& at);
+  void deckActions(const QString& deckId, const QPoint& at);
+  void showPreviewOf(const QString& clipId);
+  void showEffectPreview(const QString& type, const QString& preset);
+  json::Value previewEffect_;  // over the composition, instead of a clip
+  void requestPreview();
+  QString askName(const QString& title, const QString& now);
+  QByteArray pictureSource(const json::Value& clip) const;
   ProLinkPanel* prolink_ = nullptr;
-  QDockWidget* prolinkDock_ = nullptr;
   FilesPanel* files_ = nullptr;
   ShortcutsPanel* shortcuts_ = nullptr;
   ConverterPanel* converter_ = nullptr;

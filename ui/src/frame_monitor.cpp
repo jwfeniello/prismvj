@@ -84,7 +84,7 @@ void FrameMonitor::placeTexture() {
   if (!texture_) return;
   const QSize frame = texture_->frameSize().isEmpty() ? QSize(16, 9) : texture_->frameSize();
   const QSize scaled = frame.scaled(size(), Qt::KeepAspectRatio);
-  texture_->setGeometry(QRect(QPoint((width() - scaled.width()) / 2, (height() - scaled.height()) / 2), scaled));
+  texture_->setGeometry(QRect(QPoint((width() - scaled.width()) / 2, 0), scaled));
   // Always visible: a hidden QRhiWidget never renders its first frame.
   texture_->setVisible(true);
 }
@@ -105,19 +105,17 @@ void FrameMonitor::poll() {
 
 void FrameMonitor::paintEvent(QPaintEvent*) {
   QPainter painter(this);
-  painter.fillRect(rect(), QColor(12, 12, 14));
+  painter.fillRect(rect(), QColor(0x09, 0x09, 0x09));
   if (texture_ && texture_->framesShown()) return;  // the child shows the frame
   if (image_.isNull()) {
-    painter.setPen(QColor(120, 120, 130));
-    painter.drawText(rect(), Qt::AlignCenter, title_ + QStringLiteral("\nNo signal"));
+    painter.setPen(QColor(0x55, 0x55, 0x55));
+    painter.drawText(rect(), Qt::AlignCenter, tr("No signal"));
     return;
   }
   const QSize scaled = image_.size().scaled(size(), Qt::KeepAspectRatio);
-  const QRect target(QPoint((width() - scaled.width()) / 2, (height() - scaled.height()) / 2), scaled);
+  const QRect target(QPoint((width() - scaled.width()) / 2, 0), scaled);
   painter.setRenderHint(QPainter::SmoothPixmapTransform);
   painter.drawImage(target, image_);
-  painter.setPen(QColor(200, 200, 210));
-  painter.drawText(rect().adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop, title_);
 }
 
 }  // namespace prism::ui

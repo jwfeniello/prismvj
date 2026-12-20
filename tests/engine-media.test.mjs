@@ -24,8 +24,8 @@ const W = 32, H = 16, DECK = 'deck-1';
 const folder = await mkdtemp(path.join(os.tmpdir(), 'prism-engine-media-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 
-async function start(t) {
-  const host = new EngineHost({ binary, testMode: true });
+async function start(t, extraArgs = []) {
+  const host = new EngineHost({ binary, testMode: true, extraArgs });
   const hello = await host.start();
   t.after(() => host.stop());
   if (hello.backend === 'none') { t.skip('engine built without a GPU device'); return null; }
@@ -201,6 +201,7 @@ test('live rendering prefetches HAP frames on a worker and shows the nearest dec
   t.after(() => host.stop());
   if (hello.backend === 'none') return t.skip('engine built without a GPU device');
   const clip = mediaClip({ id: 'v', kind: 'video', path: movie, duration: 3 });
+  await host.request('media.prepare', { clip });  // movies open in the background
   await host.request('project.load', { project: project(clip) });
   const voice = time => ({ layerId: 'l1', clipId: 'v', voiceId: 'v', weight: 1, time, rate: 1, direction: 1, playing: true });
   const state = async () => (await host.request('test.state', {})).videos.v;
@@ -254,4 +255,147 @@ test('media above the limit is freed least recently used first, never what the l
   const back = await show(host, mediaClip({ id: 'c1', kind: 'image', path: stills[1] }), {});
   assert.deepEqual(back.at(16, 8), COLORS[1]);
   assert.deepEqual((await state()).images, ['c0', 'c1', 'c4'], 'c3 made room: c0 was drawn more recently');
+});
+
+// Colours as the movie means them: its own matrix and range, or without one
+// BT.709 from 720 lines and BT.601 below, as browsers guess it. The planes are
+// converted in a shader, whatever decodes them.
+for (const decoder of ['cpu', 'gpu']) {
+  test(`movies keep their colours and play backwards frame by frame (${decoder})`, { skip: skip || (!ffmpeg && 'ffmpeg not found'), timeout: 180000 }, async t => {
+    const run = args => promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
+    const host = await start(t, ['--video-decoder', decoder]);
+    if (!host) return;
+    const prepare = async (id, file) => {
+      try { return await host.request('media.prepare', { clip: { id, kind: 'video', path: file } }); }
+      catch (error) { if (/built without/.test(error.message)) return null; throw error; }
+    };
+    const wanted = [200, 60, 30], rgb = `0x${wanted.map(value => value.toString(16).padStart(2, '0')).join('')}`;
+    const cases = [
+      // name, size, pixel format, codec, matrix for the conversion, tags
+      ['sd', '320x180', 'yuv420p', ['libx264', '-qp', '1'], 'bt601', []],
+      ['hd', '1280x720', 'yuv420p', ['libx264', '-qp', '1'], 'bt709', []],
+      ['tagged', '320x180', 'yuv420p', ['libx264', '-qp', '1'], 'bt709', ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']],
+      ['full', '320x180', 'yuvj420p', ['libx264', '-qp', '1'], 'bt601', ['-color_range', 'pc']],
+      ['ten', '320x180', 'yuv420p10le', ['libx265', '-x265-params', 'qp=1:log-level=none'], 'bt601', []],
+      ['prores', '320x180', 'yuv422p10le', ['prores_ks', '-profile:v', '3'], 'bt601', []],
+      ['dense', '320x180', 'yuv444p', ['libx264', '-qp', '1'], 'bt601', []],
+    ];
+    for (const [name, size, pixels, codec, matrix, tags] of cases) {
+      const file = path.join(folder, `${decoder}-${name}.mov`), range = name === 'full' ? 'full' : 'limited';
+      await run(['-f', 'lavfi', '-i', `color=${rgb}:s=${size}:r=10:d=0.5,format=gbrp`, '-vf', `scale=out_color_matrix=${matrix}:out_range=${range},format=${pixels}`, '-c:v', ...codec, ...tags, file]);
+      if (!await prepare(name, file)) return t.skip('engine built without FFmpeg');
+      const frame = await show(host, mediaClip({ id: name, kind: 'video', path: file, duration: 0.5 }), { time: 0, position: 0 });
+      assert.deepEqual(frame.errors, []);
+      const got = frame.at(W / 2, H / 2);
+      assert.ok(got.every((value, i) => Math.abs(value - wanted[i]) <= 4), `${name}: ${got} instead of ${wanted}`);
+    }
+    // 90 frames with one keyframe, each four levels brighter than the last, up to 240.
+    const steps = path.join(folder, `${decoder}-steps.mp4`);
+    await run(['-f', 'lavfi', '-i', `color=black:s=320x180:r=30:d=3,format=gray,geq=lum='mod(N*4\\,240)',format=yuv420p`, '-c:v', 'libx264', '-qp', '1', '-g', '300', '-color_range', 'pc', steps]);
+    const info = await prepare('steps', steps);
+    assert.equal(info.frames, 90);
+    const clip = mediaClip({ id: 'steps', kind: 'video', path: steps, duration: 3 });
+    const level = async index => (await show(host, clip, { time: (index + 0.5) / 30, position: (index + 0.5) / 90 })).at(W / 2, H / 2)[1];
+    const order = [...Array.from({ length: 90 }, (_, i) => 89 - i), 5, 6, 7, 60, 59, 57, 20, 21, 19, 88];
+    const wrong = [];
+    for (const index of order) { const got = await level(index); if (Math.abs(got - (index * 4) % 240) > 2) wrong.push([index, got]); }
+    assert.deepEqual(wrong, [], 'each frame is the one asked for');
+  });
+}
+
+// Live, a movie stays open between frames and its frames come from the
+// prefetch in both directions, also through one long keyframe interval.
+test('H.264 movies play live forwards and backwards', { skip: skip || (!ffmpeg && 'ffmpeg not found'), timeout: 60000 }, async t => {
+  const movie = path.join(folder, 'long-gop.mp4');
+  await promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '300', movie]);
+  const host = await start(t, ['--async-compile']);
+  if (!host) return;
+  const clip = mediaClip({ id: 'live', kind: 'video', path: movie, duration: 6 });
+  try { await host.request('media.prepare', { clip }); }
+  catch (error) { if (/built without/.test(error.message)) return t.skip('engine built without FFmpeg'); throw error; }
+  await host.request('project.load', { project: project(clip) });
+  await host.request('test.flushPrograms', {});
+  for (const direction of [1, -1]) {
+    const shown = [], begin = performance.now();
+    for (let now = 0; now < 2.5; now = (performance.now() - begin) / 1000) {
+      await host.request('test.render', { now: now + (direction < 0 ? 10 : 0), voices: [{ layerId: 'l1', clipId: 'live', voiceId: 'live', weight: 1, time: direction > 0 ? now : 5.9 - now, rate: 1, direction, playing: true }] });
+      const video = (await host.request('test.state', {})).videos.live;
+      if (now > 1) shown.push([video.presented, video.wantIndex]);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const late = shown.filter(([presented, wanted]) => Math.abs(presented - wanted) > 3).length;
+    assert.ok(late < shown.length * 0.1, `direction ${direction}: ${late} of ${shown.length} draws were more than three frames late`);
+    assert.ok(new Set(shown.map(([presented]) => presented)).size > 25, 'the picture moves');
+  }
+});
+
+// Reading a file never holds up a live frame: stills, masks and the pictures
+// of a sequence are read and decoded on other threads.
+test('live frames go on while stills, masks and sequences are read', { skip, timeout: 60000 }, async t => {
+  const big = (name, [r, g, b]) => {
+    const width = 4000, height = 2500, pixels = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) { pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b ^ (i >> 4 & 7); pixels[i + 3] = 255; }
+    const file = path.join(folder, name);
+    return writeFile(file, encodePNG(width, height, pixels)).then(() => file);
+  };
+  const still = await big('big.png', [0, 200, 0]), first = await big('run_0001.png', [200, 0, 0]);
+  await big('run_0002.png', [0, 0, 200]);
+  const reference = await start(t);
+  if (!reference) return;
+  let begin = performance.now();
+  await reference.request('media.prepare', { clip: mediaClip({ kind: 'image', path: still }) });
+  const reading = performance.now() - begin;
+  const host = await start(t, ['--async-compile']);
+  const center = async () => [...Buffer.from((await host.request('test.readPixels', {})).pixels, 'base64').subarray((8 * W + 16) * 4, (8 * W + 16) * 4 + 3)];
+  // Draws until `done`, and how long the slowest draw took.
+  const until = async (clip, voice, done, stop = performance.now() + 15000) => {
+    let slowest = 0, pixel;
+    for (;;) {
+      const at = performance.now();
+      const { errors } = await host.request('test.render', { now: at / 1000, voices: voice && [{ layerId: 'l1', clipId: clip.id, voiceId: clip.id, weight: 1, rate: 1, playing: true, ...voice() }] || [] });
+      slowest = Math.max(slowest, performance.now() - at);
+      assert.deepEqual(errors, []);
+      pixel = await center();
+      if (done(pixel)) return { slowest, pixel };
+      assert.ok(performance.now() < stop, `still ${pixel}`);
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
+  const warm = mediaClip({ id: 'warm', kind: 'image', path: path.join(folder, 'warm.png') });
+  await writeFile(warm.path, solidPng([250, 250, 250]));
+  await host.request('project.load', { project: project(warm) });
+  await host.request('test.flushPrograms', {});
+  await until(warm, () => ({ time: 0 }), ([r]) => r > 240);
+  // The pictures of a sequence are still uploaded by the frame: 40 MB here.
+  for (const [clip, seen, share] of [[mediaClip({ id: 'big', kind: 'image', path: still }), ([, g]) => g > 150, 0.5],
+                              [mediaClip({ id: 'run', kind: 'video', path: first, sequenceFps: 2, duration: 1 }), ([,, b]) => b > 150, 0.85]]) {
+    await host.request('project.load', { project: project(clip) });
+    begin = performance.now();
+    const { slowest } = await until(clip, () => ({ time: (performance.now() - begin) / 1000 % 1, position: 0 }), seen);
+    assert.ok(slowest < reading * share, `${clip.id}: a frame took ${slowest.toFixed(0)} ms, reading the file ${reading.toFixed(0)} ms`);
+  }
+  // What was asked for once and then replaced does not stay open.
+  for (const clip of [mediaClip({ id: 'left', kind: 'video', path: first, sequenceFps: 2, duration: 1 }), mediaClip({ id: 'gone', kind: 'image', path: still })]) {
+    await host.request('project.load', { project: project(clip) });
+    await host.request('test.render', { now: performance.now() / 1000, voices: [{ layerId: 'l1', clipId: clip.id, voiceId: clip.id, weight: 1, rate: 1, playing: true, time: 0, position: 0 }] });
+  }
+  await host.request('project.load', { project: project(warm) });
+  assert.equal((await host.request('test.state', {})).openings, 2);
+  const given = performance.now() + 15000;
+  for (let frames = 0; (await host.request('test.state', {})).openings; frames++) {
+    assert.ok(frames < 620 || performance.now() < given, 'files nobody asked for again stay open');
+    await host.request('test.render', { now: performance.now() / 1000, voices: [] });
+  }
+  // media.prepare answers when the file is read.
+  assert.equal((await host.request('media.prepare', { clip: mediaClip({ id: 'again', kind: 'image', path: still }) })).nativeWidth, 4000);
+  // A mask is there when its clip first plays: the clip never shows uncut.
+  const black = path.join(folder, 'black.png');
+  await writeFile(black, solidPng([0, 0, 0]));
+  const cut = { ...warm, id: 'cut', mask: { id: 'k', path: black, enabled: true, invert: false } };
+  await host.request('project.load', { project: project(cut) });
+  for (let i = 0; i < 40; i++) { await until(cut, null, () => true); await new Promise(resolve => setTimeout(resolve, 5)); }
+  for (let i = 0; i < 30; i++) assert.deepEqual((await until(cut, () => ({ time: 0 }), () => true)).pixel, [0, 0, 0]);
+  // One that cannot be read is refused.
+  await writeFile(path.join(folder, 'broken.png'), 'no picture');
+  await assert.rejects(host.request('media.prepare', { clip: mediaClip({ id: 'broken', kind: 'image', path: path.join(folder, 'broken.png') }) }), /Cannot read/);
 });

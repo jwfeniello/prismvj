@@ -66,6 +66,10 @@ class ShortcutEngine {
   // answers for action targets.
   struct Feedback { std::string device; std::vector<std::uint8_t> bytes; };
   std::vector<Feedback> feedback(json::Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState = {});
+  // The same for OSC shortcuts: { address, args: [0..1] }, at most 256 at once
+  // (sendOSCFeedback in src/app.js). forgetOsc: send every value again.
+  std::vector<json::Value> oscFeedback(json::Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState = {});
+  void forgetOsc() { oscSent_.clear(); }
   // OSC: shortcuts whose input.address is `address`; the first argument (clamped
   // to 0..1) is the value, 1 without a number.
   ShortcutOutcome handleOsc(json::Value& project, const std::string& address, const json::Value& args, const ShortcutSelection& selection);
@@ -79,6 +83,9 @@ class ShortcutEngine {
  private:
   std::map<std::string, std::string> held_;  // shortcut id -> input id of the key down
   std::map<int, std::vector<std::uint8_t>> dmxLast_;
+  // The value of a shortcut's target, 0..1, or nothing for colors, points and text.
+  static std::optional<double> current(json::Value& project, const json::Value& shortcut, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState);
+  std::map<std::string, double> oscSent_;
   std::map<std::string, int> feedbackSent_;  // shortcut id -> last byte
 };
 

@@ -4,7 +4,9 @@
 #include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLineEdit>
+#include <QRegularExpression>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -13,10 +15,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "isf_library.h"
 #include "logic/registry.h"
 #include "preferences.h"
+#include "theme.h"
 
 namespace prism::ui {
 
@@ -27,19 +31,93 @@ double number(const json::Value* v, double fallback) { return v && v->isNumber()
 
 // ---------------------------------------------------------------- number
 
+ValueBox::ValueBox(QWidget* parent) : QDoubleSpinBox(parent) {
+  setButtonSymbols(QAbstractSpinBox::NoButtons);
+  setFrame(false);
+}
+
+void ValueBox::keyPressEvent(QKeyEvent* event) {
+  if ((event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) && event->modifiers().testFlag(Qt::ShiftModifier)) {
+    stepBy(event->key() == Qt::Key_Up ? 10 : -10);
+    return;
+  }
+  QDoubleSpinBox::keyPressEvent(event);
+}
+
+QString ValueBox::textFromValue(double value) const {
+  QString out = QString::number(percent_ ? value * 100 : value, 'f', percent_ ? std::max(0, std::min(decimals(), 4) - 2) : decimals());
+  if (out.contains(QLatin1Char('.'))) {
+    while (out.endsWith(QLatin1Char('0'))) out.chop(1);
+    if (out.endsWith(QLatin1Char('.'))) out.chop(1);
+  }
+  if (out == QLatin1String("-0")) out = QStringLiteral("0");
+  return percent_ ? out + QStringLiteral(" %") : out;
+}
+
+// evaluateExpression() of src/expression.js.
+std::optional<double> ValueBox::evaluate(const QString& written, double current) {
+  QString text = written.trimmed();
+  text.replace(QLatin1Char(','), QLatin1Char('.'));
+  if (!text.isEmpty() && QStringLiteral("*/+").contains(text[0])) text.prepend(QString::number(current, 'g', 15));
+  static const QRegularExpression allowed(QStringLiteral("^[-+*/().\\d\\seE]+$"));
+  if (!allowed.match(text).hasMatch()) return std::nullopt;
+  struct Parser {
+    const QString& s;
+    qsizetype i = 0;
+    bool failed = false;
+    void skip() { while (i < s.size() && s[i].isSpace()) ++i; }
+    QChar next() { skip(); return i < s.size() ? s[i] : QChar(); }
+    double atom() {
+      const QChar c = next();
+      if (c == QLatin1Char('(')) { ++i; const double v = sum(); if (next() != QLatin1Char(')')) failed = true; ++i; return v; }
+      if (c == QLatin1Char('-')) { ++i; return -atom(); }
+      if (c == QLatin1Char('+')) { ++i; return atom(); }
+      static const QRegularExpression number(QStringLiteral("\\G(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?"));
+      const auto match = number.match(s, i);
+      if (!match.hasMatch()) { failed = true; return 0; }
+      i += match.capturedLength();
+      return match.captured().toDouble();
+    }
+    double product() { double v = atom(); while (!failed) { const QChar op = next(); if (op != QLatin1Char('*') && op != QLatin1Char('/')) break; ++i; const double r = atom(); v = op == QLatin1Char('*') ? v * r : v / r; } return v; }
+    double sum() { double v = product(); while (!failed) { const QChar op = next(); if (op != QLatin1Char('+') && op != QLatin1Char('-')) break; ++i; const double r = product(); v = op == QLatin1Char('+') ? v + r : v - r; } return v; }
+  } parser{text};
+  const double value = parser.sum();
+  parser.skip();
+  if (parser.failed || parser.i != text.size() || !std::isfinite(value)) return std::nullopt;
+  return value;
+}
+
+double ValueBox::valueFromText(const QString& written) const {
+  QString text = written;
+  if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
+  text.remove(QLatin1Char('%'));
+  const auto value = evaluate(text, percent_ ? this->value() * 100 : this->value());
+  return !value ? this->value() : std::clamp(percent_ ? *value / 100 : *value, minimum(), maximum());
+}
+
+QValidator::State ValueBox::validate(QString& written, int&) const {
+  QString text = written;
+  if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
+  text.remove(QLatin1Char('%'));
+  return evaluate(text, value()) ? QValidator::Acceptable : QValidator::Intermediate;
+}
+
 NumberField::NumberField(double min, double max, int decimals, QWidget* parent) : QWidget(parent), min_(min), max_(max) {
   auto* layout = new QHBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(4);
   slider_ = new QSlider(Qt::Horizontal, this);
   slider_->setRange(0, 1000);
-  slider_->setMinimumWidth(50);
-  box_ = new QDoubleSpinBox(this);
+  slider_->setMinimumWidth(40);
+  box_ = new ValueBox(this);
+  box_->setFixedWidth(52);
+  box_->setFixedHeight(17);
   box_->setRange(min, max);
   box_->setDecimals(decimals);
   box_->setSingleStep((max - min) / 100);
   box_->setKeyboardTracking(false);
-  layout->addWidget(slider_, 1);
   layout->addWidget(box_);
+  layout->addWidget(slider_, 1);
   setFocusProxy(box_);
   connect(slider_, &QSlider::valueChanged, this, [this](int position) {
     const double value = min_ + (max_ - min_) * position / 1000.0;
@@ -62,6 +140,15 @@ void NumberField::setValue(double value) {
 }
 
 void NumberField::setSuffix(const QString& suffix) { box_->setSuffix(suffix); }
+void NumberField::setAudio() { theme::markAudio(slider_); }
+
+void NumberField::setStepper(double step) {
+  slider_->hide();
+  box_->setFixedWidth(96);
+  box_->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
+  box_->setSingleStep(step);
+  static_cast<QHBoxLayout*>(layout())->addStretch(1);
+}
 
 // ---------------------------------------------------------------- parameters
 
@@ -100,7 +187,9 @@ ParamControl makeParamControl(const json::Value& param, const json::Value& value
     QObject::connect(combo, &QComboBox::currentIndexChanged, combo, [change](int index) { change(index); });
   } else if (type == "color") {
     auto* button = new QPushButton(parent);
-    out = {button, [button](const json::Value& v) { button->setText(text(&v)); button->setStyleSheet(QStringLiteral("background:%1").arg(text(&v))); }};
+    // The style fills it with the colour; the text is for reading it out.
+    button->setFixedHeight(17);
+    out = {button, [button](const json::Value& v) { button->setText(text(&v)); button->setToolTip(text(&v)); button->setProperty("swatch", QColor(text(&v))); button->update(); }};
     out.show(value);
     QObject::connect(button, &QPushButton::clicked, button, [button, change, show = out.show] {
       QColorDialog::ColorDialogOptions options;
@@ -167,6 +256,9 @@ QString BlendBox::label(const QString& id) {
     const json::Value* definition = logic::Registry::instance().definition(logic::Registry::Kind::Transition, id.toStdString());
     return definition ? tr("ISF: %1").arg(text(definition->find("name"))) : tr("%1 (not loaded)").arg(id.mid(4));
   }
+  // Names that are not just the id (src/blends.js).
+  static const std::map<std::string, const char*> kNames{{"normal", "Alpha"}, {"50-add", "50 Add"}, {"50-lighten", "50 Lighten"}, {"difference-invert", "Difference I"}, {"hard-light", "HardLight"}, {"lorez", "LoRez"}, {"luma-alpha", "Luma is Alpha"}, {"luma-key", "Luma Key"}, {"luma-key-invert", "Luma Key I"}, {"metamix", "MetaMix"}, {"multitask", "MultiTask"}, {"rgb", "RGB"}, {"rotate-x", "Rotate X"}, {"rotate-y", "Rotate Y"}, {"shift-rgb", "Shift RGB"}, {"soft-light", "SoftLight"}, {"time-switcher", "TimeSwitcher"}, {"wipe-down", "Wipe Down"}, {"wipe-ellipse", "Wipe Ellipse"}, {"wipe-left", "Wipe Left"}, {"wipe-right", "Wipe Right"}, {"wipe-up", "Wipe Up"}, {"zoom-in", "Zoom In"}, {"zoom-out", "Zoom Out"}, {"overlay", "Overlay (legacy)"}};
+  if (const auto named = kNames.find(id.toStdString()); named != kNames.end()) return QString::fromUtf8(named->second);
   QString out = id;
   out.replace(QLatin1Char('-'), QLatin1Char(' '));
   if (!out.isEmpty()) out[0] = out[0].toUpper();

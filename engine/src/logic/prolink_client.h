@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "logic/prolink.h"
+#include "platform/task_threads.h"
 #include "protocol/json.h"
 
 namespace prism::logic {
@@ -114,7 +115,7 @@ class ProLinkClient {
   std::optional<json::Value> fixedInterfaces_;
   mutable std::mutex mutex_;
   std::thread worker_;
-  std::vector<std::thread> lookups_;
+  platform::TaskThreads lookups_;
   std::atomic<bool> running_{false};
   std::intptr_t sockets_[3] = {-1, -1, -1};  // announce, beat, status
 };

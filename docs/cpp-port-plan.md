@@ -367,6 +367,23 @@ Measure everything in stage 0, then again at the end of stages 1, 2 and 3, on th
 | Startup to first frame; ISF library load | Timestamps in the log | Measure | No slower than today; second launch compiles nothing (disk cache) |
 | Memory and handles over the soak | Process counters every minute | Measure | Flat after warm-up |
 
+### Measured at the end of stage 3
+
+On the reference machine (32-thread CPU, RTX 2060 SUPER, Windows 10), 2026-12-19, with the Qt UI. `ui/README.md` says how to repeat it. The soak ran for two hours with a hidden output window, a clip change every 10 seconds, a deck change every 75, and a recording every 5 minutes. Its frame times are from 1,200 samples a minute.
+
+| Metric | Measured | Target | |
+| --- | --- | --- | --- |
+| Engine GPU time at the reference workload | Median 2.7 ms. p99 was 6.8 ms in a typical minute, and 8.1 to 10.0 ms in 9 of 117 minutes | p99 below 8 ms | Missed in 9 minutes; the cause is not known |
+| Missed frames over two hours | 0, by the engine's own clock (frames that started late), not by the display's | 0 | Met, but not checked on a display |
+| MIDI note to the first frame drawn with its clip | Median 14 ms, 99% within 25 ms (120 notes, `latency` in `ui/tests`) | 33 ms | Met |
+| Composition to Spout | Sent as a texture in 0.2 ms | Under one frame, GPU copy only | Met |
+| HAP decode, 1080p Hap Q | Median 1.8 ms, 99% 2.8 ms, one core | Under 3 ms | Met |
+| Audio output latency | 23 ms as the device reports it | 20 ms | Missed by 3 ms |
+| Startup to the third frame in the window | 2.2 to 2.4 s; the engine alone answers after 0.25 s | No slower than before | Not compared with Electron |
+| Memory and handles over the soak | Engine memory 2,041 MB after half an hour and 2,047 MB at the end. Handles rose by one per recording. With that fixed they stayed at 4,997 to 5,003 through 35 minutes with a recording every 20 seconds | Flat after warm-up | Met in the 40-minute run after the fix; the two hours were not repeated |
+
+Not measured: light from a real display (a photodiode), A/V skew through a loopback cable, the Link phase error against a second peer (the tests never join a session on the network), and the NDI path with the real runtime.
+
 ## 8. Risks and open questions
 
 ### Spout and the GPU backend

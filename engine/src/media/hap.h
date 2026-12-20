@@ -69,6 +69,10 @@ struct Plane {
 struct VideoFrame {
   std::string layout;
   std::vector<Plane> planes;
+  // Layout "yuv" (FFmpeg): planes r8, r16, rg8 or rg16 with the top row first,
+  // luma then chroma (one plane of pairs, or two). yuv: three rows of
+  // { luma, Cb, Cr, offset } to RGB; shift: where chroma lies, in its texture.
+  std::vector<double> yuv, shift;
 };
 
 // decodeHapFrame() plus hapLayout() from decode.js.

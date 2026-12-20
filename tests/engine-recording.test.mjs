@@ -105,7 +105,7 @@ test('the program is recorded with its sound, in every format', { skip: !binary 
   const last = path.join(folder, 'last.mp4'), part = path.join(folder, '.last.mp4.part');
   await host.request('record.start', { path: last, fps: 10 });
   for (let i = 0; i < 60; i++) await render(time + 1 + i * 0.1);
-  for (const deadline = Date.now() + 10000; (await host.request('test.state', {})).recording.frames < 60;) { assert.ok(Date.now() < deadline); await new Promise(resolve => setTimeout(resolve, 20)); }
+  for (const deadline = Date.now() + 10000; (await host.request('test.state', {})).recording.frames < 60;) { assert.ok(Date.now() < deadline); await render(time + 6.9); await new Promise(resolve => setTimeout(resolve, 20)); }  // pictures come back with later frames
   await host.stop();
   stopped = true;
   assert.equal(existsSync(last), false);

@@ -3,6 +3,8 @@
 // to.
 #pragma once
 
+#include <vector>
+#include <future>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -29,6 +31,7 @@
 #include "output/dmx_input.h"
 #include "output/dmx_sender.h"
 #include "platform/fair_mutex.h"
+#include "platform/task_threads.h"
 #include "status/frame_ring.h"
 #include "status/status_block.h"
 
@@ -36,6 +39,7 @@
 #include "core/catalog.h"
 #include "core/compositor.h"
 #include "gpu/device.h"
+#include "gpu/readback.h"
 #include "media/recorder.h"
 #include "output/display_windows.h"
 #include "output/mapper.h"
@@ -55,6 +59,7 @@ struct Options {
   bool hiddenOutputs = false;  // --hidden-outputs: output windows are never shown (always so in test mode)
   bool gpu = true;         // false: --no-gpu, protocol only
   std::string adapter = "hardware";  // --adapter hardware|software
+  std::string videoDecoder = "auto";  // --video-decoder auto|cpu|gpu
   unsigned long parentPid = 0;       // --parent: receives shared monitor handles
   std::string catalogPath;           // --catalog; empty: Catalog::defaultPath
   std::string shaderCache;           // --shader-cache <dir>; empty: no disk cache
@@ -130,12 +135,18 @@ class Engine {
   // --parent) and monitor.frame events instead of the ring.
   struct RingMonitor { bool program = false, textures = false; double maxRate = 30; double last = -1; std::uint64_t frames = 0, skipped = 0; };
   RingMonitor ringMonitor_;
+#ifdef PRISM_HAS_GPU
+  std::unique_ptr<gpu::Readback> ringReadback_, recordReadback_, ndiReadback_;
+#endif
   // project.load / project.patch: the revision the compositor's project has.
   double revision_ = 0;
+  std::uint32_t missed_ = 0;  // live frames that came too late
   void monitorToRing(double now);
   ipc::Handlers handlers_;
   std::uint64_t frame_ = 0, ringFrame_ = 0;
   double lastFrameTime_ = 0, fps_ = 0;
+  // Where the last frame's time went, in seconds (renderFrame logs it when the next one is late).
+  double wokenLate_ = 0, lastWaited_ = 0, lastDrawn_ = 0, lastSent_ = 0, lateLogged_ = 0;
   std::string gpuError_;  // why there is no device, if there is none
   json::Value voices_;     // the latest transport.frame voices
   json::Value params_;     // and its animated parameter values
@@ -188,6 +199,7 @@ class Engine {
     std::unique_ptr<output::OutputMapper> mapper;
     std::unique_ptr<output::SpoutSender> spout;
     std::unique_ptr<output::NdiSender> ndi;
+    std::unique_ptr<gpu::Readback> ndiReadback;  // sends through `ndi`: gone before it
     double ndiRetry = 0;  // not before: the runtime may be missing
     std::unique_ptr<output::WindowPresenter> window;
     void* handle = nullptr;  // the window it presents into
@@ -205,15 +217,29 @@ class Engine {
   const json::Value* projectScreen(const std::string& id) const;
   std::map<std::string, ScreenOutput> virtuals_, previews_;
   json::Value outputPreview(const json::Value& body);
+  bool hardwareVideo() const;
+  json::Value clipPreview(const json::Value& body);
+  json::Value audioWaveform(const json::Value& body);
+  std::map<std::string, std::shared_future<std::vector<std::uint8_t>>> waveforms_;  // by path
+  // Unlocks while the picture is on its way (pixelsOf).
+  json::Value smallPicture(const gpu::Texture& picture, const json::Value& body, std::unique_lock<platform::FairMutex>& lock);
+  // readPixels of a whole texture for a command: the frames go on meanwhile.
+  std::vector<std::uint8_t> pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock);
   // record.start / record.stop.
   json::Value recordStart(const json::Value& body);
   json::Value recordStop();
   void recordFrame(double now);
   void finishRecording(std::shared_ptr<media::Recorder> recorder);
   std::shared_ptr<media::Recorder> recorder_;
+  std::unique_ptr<gpu::Readback> recordReadback(std::shared_ptr<media::Recorder> recorder);  // pictures into it
+  std::unique_ptr<gpu::Readback> ndiReadback(output::NdiSender& sender);
+  bool recorderOpening_ = false;   // record.start is opening its file, unlocked
+  bool recorderStopping_ = false;  // record.stop waits for the last pictures: no new ones
+  std::int64_t recordNext_ = 0;      // the frame number to ask for next
+  void collectRecording(bool all);  // pictures that have come back to the recorder
   std::string recordingPath_;
   double recordingFps_ = 60, recordingStart_ = -1;
-  std::vector<std::thread> finishing_;
+  platform::TaskThreads finishing_;  // completing the files of stopped recordings
   std::unique_ptr<output::DisplayWindows> windows_;  // started when first needed
   output::DisplayWindows& windows();
   void dropScreen(const std::string& id);

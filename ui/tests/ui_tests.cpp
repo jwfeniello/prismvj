@@ -6,6 +6,7 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QHeaderView>
+#include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalSpy>
@@ -34,7 +35,20 @@
 #include "logic/prolink.h"
 #include "protocol/base64.h"
 #include "logic/registry.h"
+#include "effect_presets.h"
 #include "main_window.h"
+#include "platform/clock.h"
+#include "platform/shared_memory.h"
+#pragma push_macro("slots")
+#undef slots
+#include "status/frame_ring_layout.h"
+#pragma pop_macro("slots")
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+#include "rows.h"
+#include "theme.h"
 
 using namespace prism;
 using namespace prism::ui;
@@ -57,7 +71,7 @@ Cells findCells(ClipGrid* grid) {
   }
   return cells;
 }
-QPoint cellCenter(ClipGrid* grid, int row, int column) { return grid->visualItemRect(grid->item(row, column)).center(); }
+QPoint cellCenter(ClipGrid* grid, int row, int column) { return grid->slotRect(row, column).center(); }
 
 // Pro DJ Link packets in the layouts of tests/prolink-fixtures.mjs.
 QByteArray proLinkPacket(int type, int length) {
@@ -115,33 +129,641 @@ class UiTests : public QObject {
     qputenv("PRISM_TEST_DATA", QDir(settingsDir_.path()).filePath(QStringLiteral("profile")).toUtf8());
     QString error;
     QVERIFY2(ProjectState::loadCatalog(QStringLiteral(PRISM_SOURCE_CATALOG), &error), qPrintable(error));
+    theme::apply(*qApp);
   }
 
-  // reference-layout / workspace: the monitor and inspector sit side by side
-  // above the clip bank, nothing overlaps, and the minimum size keeps every pane.
-  void layoutKeepsMonitorInspectorAndClipBankApart() {
-    for (const QSize size : {QSize(1360, 900), QSize(1920, 1080), QSize(800, 500)}) {
+  // The reference layout (tests/ui/reference-layout.spec.js): the clip bank on
+  // top, then the decks, the transport and, side by side, the monitors, the
+  // composition or layer, the clip and the browser. Nothing overlaps.
+  void layoutFollowsTheReference() {
+    for (const QSize size : {QSize(1600, 1000), QSize(1360, 900), QSize(1920, 1080), QSize(1100, 650)}) {
       MainWindow window;
       window.resize(size);
       window.show();
       QVERIFY(QTest::qWaitForWindowExposed(&window));
       QWidget* central = window.centralWidget();
-      // The inspector's visible pane: its content scrolls behind it, vertically only.
-      auto* pane = window.findChild<QScrollArea*>(QStringLiteral("inspectorScroll"));
-      QVERIFY(pane && window.inspector()->width() <= pane->viewport()->width());
-      const QRect monitor = inCentral(window.monitor(), central), inspector = inCentral(pane, central), grid = inCentral(window.clipGrid(), central);
+      const auto at = [&](QWidget* widget) { return inCentral(widget, central); };
+      const QRect grid = at(window.clipGrid()), decks = at(window.deckRow()), transport = at(window.transportBar()), output = at(window.monitor()), preview = at(window.monitors()->preview()),
+                  context = at(window.inspector()->contextPanel()), clip = at(window.inspector()->clipPanel()), browser = at(window.browser());
       const QString where = QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
-      QVERIFY2(window.monitor()->isVisible() && window.inspector()->isVisible() && window.clipGrid()->isVisible(), qPrintable(where));
-      QVERIFY2(monitor.width() >= 160 && monitor.height() >= 90, qPrintable(where));
-      QVERIFY2(inspector.width() >= 220, qPrintable(where));
-      QVERIFY2(grid.height() >= 120, qPrintable(where));
-      QVERIFY2(!monitor.intersects(inspector) && !monitor.intersects(grid) && !inspector.intersects(grid), qPrintable(where));
-      QVERIFY2(monitor.right() < inspector.left(), qPrintable(where));
-      QVERIFY2(monitor.bottom() < grid.top() && inspector.bottom() < grid.top(), qPrintable(where));
-      QVERIFY2(central->rect().contains(monitor) && central->rect().contains(inspector) && central->rect().contains(grid), qPrintable(where));
-      QVERIFY(!window.mainSplitter()->childrenCollapsible() && !window.topSplitter()->childrenCollapsible());
+      QVERIFY2(grid.bottom() < decks.top() && decks.bottom() < transport.top() && transport.bottom() < output.top(), qPrintable(where));
+      QVERIFY2(output.bottom() < preview.top(), qPrintable(where));
+      QVERIFY2(output.right() < context.left() && preview.right() < context.left(), qPrintable(where));
+      QVERIFY2(context.right() < clip.left() && clip.right() < browser.left(), qPrintable(where));
+      QCOMPARE(context.top(), clip.top());
+      QCOMPARE(context.top(), browser.top());
+      for (const QRect& box : {grid, decks, transport, output, preview, context, clip, browser}) QVERIFY2(central->rect().contains(box), qPrintable(where));
+      QVERIFY2(grid.height() >= ClipGrid::kTop + ClipGrid::kRow && output.width() >= 160 && output.height() >= 60 && preview.height() >= 60, qPrintable(where));
+      QCOMPARE(grid.width(), central->width());
+      QVERIFY(!window.mainSplitter()->childrenCollapsible() && !window.panelSplitter()->childrenCollapsible());
       QCOMPARE(window.mainSplitter()->count(), 2);  // toasts float above, they are not a pane
+      // The panels scroll up and down only.
+      auto* pane = window.findChild<QScrollArea*>(QStringLiteral("inspectorScroll"));
+      QVERIFY2(pane && pane->widget()->width() <= pane->viewport()->width(), qPrintable(where));
     }
+    // The measures of the reference: 88 px columns, 89 px layers.
+    MainWindow window;
+    ClipGrid* grid = window.clipGrid();
+    QCOMPARE(grid->slotRect(0, 1).x() - grid->slotRect(0, 0).x(), 88);
+    QCOMPARE(grid->slotRect(1, 0).y() - grid->slotRect(0, 0).y(), 89);
+    QCOMPARE(grid->slotRect(0, 0).x(), 283);
+    QCOMPARE(grid->columnRect(0).x(), 283);
+  }
+
+  // Every control of a layer's strip, the composition's row and a column head.
+  void layerStripControls() {
+    MainWindow window;
+    window.resize(1600, 1000);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ClipGrid* grid = window.clipGrid();
+    ProjectState& state = window.state();
+    const std::string layerId = grid->layerAt(1);
+    using Part = ClipGrid::Part;
+    const auto click = [&](Part part) { QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(1, part).center()); };
+    const auto value = [&](const char* key) { return state.layer(layerId)->find(key); };
+    click(Part::Bypass);
+    QVERIFY(value("bypass")->asBool());
+    click(Part::Solo);
+    QVERIFY(value("solo")->asBool());
+    click(Part::Bypass);
+    QVERIFY(!value("bypass")->asBool());
+    click(Part::BusB);
+    QCOMPARE(str(value("group")), QStringLiteral("B"));
+    click(Part::BusB);
+    QCOMPARE(str(value("group")), QStringLiteral("none"));
+    // The faders: the middle is a half, the bottom is nothing, a double click is all.
+    for (const auto& [part, key] : {std::pair{Part::Opacity, "opacity"}, {Part::Volume, "volume"}, {Part::Av, "av"}}) {
+      const QRect track = grid->partRect(1, part);
+      QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, track.center());
+      QVERIFY2(std::abs(value(key)->asNumber() - 0.5) < 0.03, key);
+      QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, QPoint(track.center().x(), track.bottom()));
+      QCOMPARE(value(key)->asNumber(), 0.0);
+      QTest::mouseDClick(grid->viewport(), Qt::LeftButton, {}, track.center());
+      QCOMPARE(value(key)->asNumber(), 1.0);
+    }
+    // Ejecting, a column, and the picture of what plays.
+    QSignalSpy cleared(grid, &ClipGrid::layerCleared);
+    click(Part::Eject);
+    QCOMPARE(cleared.count(), 1);
+    state.transportFrame(1);
+    QVERIFY(state.activeClip(layerId).empty());
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->columnRect(1).center());
+    QCOMPARE(grid->activeColumn(), 1);
+    state.transportFrame(2);
+    QCOMPARE(state.activeClip(layerId), grid->clipAt(1, 1));
+    // A clip's name selects it and leaves the layer playing what it plays.
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(1, Part::SlotName, 2).center());
+    QCOMPARE(state.selectedClipId, grid->clipAt(1, 2));
+    QCOMPARE(state.activeClip(layerId), grid->clipAt(1, 1));
+    QCOMPARE(window.inspector()->clipName()->text(), grid->clipName(1, 2));
+    // Clips move and are copied between slots.
+    const std::string moved = grid->clipAt(1, 2);
+    QVERIFY(state.moveClip(moved, layerId, 6, false).isEmpty());
+    QCOMPARE(grid->clipAt(1, 6), moved);
+    QVERIFY(grid->clipAt(1, 2).empty());
+    QVERIFY(state.moveClip(moved, layerId, 7, true).isEmpty());
+    QCOMPARE(grid->clipName(1, 7), grid->clipName(1, 6));
+    QVERIFY(grid->clipAt(1, 7) != moved);
+  }
+
+  // Tempo, tapping, pausing, decks and columns from the bars; effects and
+  // sources dropped from the browser.
+  void barsAndDrops() {
+    MainWindow window;
+    window.resize(1600, 1000);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    TransportBar* bar = window.transportBar();
+    const auto bpm = [&] { return state.project().find("bpm")->asNumber(); };
+    bar->bpm()->setValue(128);
+    QCOMPARE(bpm(), 128.0);
+    for (int i = 0; i < 5; ++i) bar->tap(10 + i * 0.6);
+    QCOMPARE(bpm(), 100.0);
+    bar->pause()->click();
+    QVERIFY(state.project().find("paused")->asBool());
+    bar->pause()->click();
+    QVERIFY(!state.project().find("paused")->asBool());
+    state.commitHistory();
+    QVERIFY(bar->undo()->isEnabled());
+    window.deckRow()->crossfader()->setValue(250);
+    QCOMPARE(state.project().find("crossfader")->asNumber(), 0.25);
+    const int columns = state.columns();
+    QVERIFY(state.insertColumn(0).isEmpty());
+    QCOMPARE(window.clipGrid()->columnCount(), columns + 1);
+    QVERIFY(window.clipGrid()->clipAt(0, 0).empty());
+    QVERIFY(state.removeColumn(0).isEmpty());
+    const auto deck = state.decks().front();
+    QVERIFY(state.renameDeck(deck.first, QStringLiteral("Opening")).isEmpty());
+    QCOMPARE(window.deckBar()->tabText(0), QStringLiteral("Opening"));
+    QVERIFY(state.addDeck().isEmpty());
+    const auto decks = state.decks();
+    QVERIFY(state.removeDeck(decks.back().first).isEmpty());
+    QCOMPARE(state.decks().size(), decks.size() - 1);
+    // A source into an empty slot, an effect onto a clip and onto a layer.
+    ClipGrid* grid = window.clipGrid();
+    const auto drop = [&](const QPoint& at, const char* format, const QByteArray& what) {
+      QMimeData data;
+      data.setData(QLatin1String(format), what);
+      QDragEnterEvent enter(at, Qt::CopyAction, &data, Qt::LeftButton, {});
+      QCoreApplication::sendEvent(grid->viewport(), &enter);
+      QDragMoveEvent move(at, Qt::CopyAction, &data, Qt::LeftButton, {});
+      QCoreApplication::sendEvent(grid->viewport(), &move);
+      QDropEvent release(QPointF(at), Qt::CopyAction, &data, Qt::LeftButton, {});
+      QCoreApplication::sendEvent(grid->viewport(), &release);
+    };
+    drop(grid->slotRect(0, 6).center(), ClipGrid::kSourceMime, "gradient");
+    QVERIFY(!grid->clipAt(0, 6).empty());
+    const std::string layerId = grid->layerAt(0), clipId = grid->clipAt(0, 6);
+    const auto effects = [&](const json::Value* owner) { return owner->find("effects")->asArray().size(); };
+    const std::size_t before = effects(state.layer(layerId));
+    drop(grid->slotRect(0, 6).center(), ClipGrid::kEffectMime, "video:threshold");
+    QCOMPARE(effects(state.clip(layerId, clipId)), std::size_t(1));
+    drop(grid->layerNameRect(0).center(), ClipGrid::kEffectMime, "video:threshold");
+    QCOMPARE(effects(state.layer(layerId)), before + 1);
+    // One chosen in the browser goes to the panel used last.
+    emit window.browser()->videoEffects()->picked(QStringLiteral("threshold"), QString());
+    QCOMPARE(effects(state.layer(layerId)), before + 2);
+    // A preset: saved from an effect, listed under it, and added or applied with its values.
+    EffectStack* stack = window.inspector()->effects();
+    const std::string path = ProjectState::layerPath(layerId), changed = stack->selectedEffect();
+    state.setEffectParam(path, changed, "threshold", 0.2);
+    state.setEffectValue(path, changed, "opacity", 0.5);
+    EffectPresets::instance().save(*state.effect(path, changed), false, QStringLiteral("Dark"));
+    QCOMPARE(EffectPresets::instance().names(QStringLiteral("threshold"), false), QStringList{QStringLiteral("Dark")});
+    QVERIFY(EffectPresets::instance().names(QStringLiteral("threshold"), true).isEmpty());
+    QTreeWidget* tree = window.browser()->videoEffects()->tree();
+    const auto listed = tree->findItems(QStringLiteral("Dark"), Qt::MatchExactly | Qt::MatchRecursive);
+    QCOMPARE(listed.size(), 1);
+    QCOMPARE(listed.first()->parent()->text(0), QStringLiteral("Threshold"));
+    emit tree->itemDoubleClicked(listed.first(), 0);  // the dialog's way of choosing
+    tree->setCurrentItem(listed.first());
+    emit tree->itemDoubleClicked(listed.first(), 0);
+    const std::string added = stack->selectedEffect();
+    QVERIFY(added != changed);
+    QCOMPARE(state.effect(path, added)->find("params")->find("threshold")->asNumber(), 0.2);
+    QCOMPARE(state.effect(path, added)->find("opacity")->asNumber(), 0.5);
+    EffectPresets::instance().remove(QStringLiteral("threshold"), false, QStringLiteral("Dark"));
+    QVERIFY(tree->findItems(QStringLiteral("Dark"), Qt::MatchExactly | Qt::MatchRecursive).isEmpty());
+  }
+
+  // Ableton Link with a stand-in session: no test joins one on the network.
+  void linkSharesTheTempo() {
+    {
+      // The library itself, off: nothing is sent.
+      const auto real = LinkSession::create();
+      real->enable(false);
+      QVERIFY(!real->state(4).enabled);
+    }
+    struct Session : LinkSession {
+      LinkState now;
+      std::vector<double> tempos;
+      bool available() const override { return true; }
+      void enable(bool on) override { now.enabled = on; }
+      void syncStartStop(bool) override {}
+      LinkState state(double) override { return now; }
+      void setTempo(double bpm) override { tempos.push_back(bpm); now.tempo = bpm; }
+    };
+    MainWindow window;
+    auto owned = std::make_unique<Session>();
+    Session* session = owned.get();
+    window.setLink(std::move(owned));
+    ProjectState& state = window.state();
+    const auto bpm = [&] { return state.project().find("bpm")->asNumber(); };
+    QVERIFY(!window.transportBar()->link()->isHidden());
+    QVERIFY(!session->now.enabled);
+    state.setCompositionValue("bpm", 126.0);
+    // An empty session takes our tempo.
+    window.enableLink(true);
+    QCOMPARE(session->tempos, std::vector<double>{126.0});
+    QVERIFY(window.transportBar()->link()->isChecked());
+    // A peer changes it: we follow, without sending it back.
+    session->now.peers = 2;
+    session->now.tempo = 131.5;
+    QTRY_COMPARE(bpm(), 131.5);
+    QCOMPARE(session->tempos.size(), std::size_t(1));
+    QCOMPARE(window.transportBar()->link()->text(), QStringLiteral("LINK 2"));
+    // Ours goes to the session.
+    window.transportBar()->bpm()->setValue(140);
+    QCOMPARE(session->tempos.back(), 140.0);
+    // The beat clock keeps the session's place in the bar.
+    session->now.beat = 2.5;
+    const auto apart = [&] { return std::abs(std::remainder(state.beat() - session->now.beat, 4)); };
+    QTRY_VERIFY(apart() < 0.1);
+    window.enableLink(false);
+    QVERIFY(!window.transportBar()->link()->isChecked());
+    session->now.tempo = 90;
+    QTest::qWait(60);
+    QCOMPARE(bpm(), 140.0);
+  }
+
+  // How long a MIDI note takes to the first engine frame that shows its clip
+  // (docs/cpp-port-plan.md, section 7), only with PRISM_UI_LATENCY=1. The
+  // frame then waits for the display: at most one refresh more.
+  void latency() {
+    if (!qEnvironmentVariableIsSet("PRISM_UI_LATENCY")) QSKIP("PRISM_UI_LATENCY is not set");
+    MainWindow window;
+    window.show();
+    ProjectState& state = window.state();
+    const std::string top = window.clipGrid()->layerAt(0);
+    for (int row = 1; row < window.clipGrid()->rowCount(); ++row) state.setLayerValue(window.clipGrid()->layerAt(row), "bypass", true);
+    state.setLayerValue(top, "blend", "normal");
+    QString error;
+    std::string clips[2];
+    for (int i = 0; i < 2; ++i) {
+      clips[i] = state.placeSource(top, 5 + i, "solid", &error);
+      state.setClipValue(top, clips[i], "color", i ? "#00ff00" : "#ff0000");
+      state.setShortcuts([&] { json::Array list = state.project().find("shortcuts")->asArray(); list.push_back(json::Object{{"id", "note-" + std::to_string(i)}, {"source", "midi"}, {"target", "action/clip/" + clips[i]}, {"targetMode", "fixed"}, {"mode", "trigger"}, {"input", json::Object{{"type", "note"}, {"number", 60 + i}, {"channel", 0}, {"device", ""}}},
+                                                                                                                                     {"min", 0}, {"max", 1}, {"invert", false}, {"feedback", false}, {"value", 1}, {"group", ""}, {"enabled", true}}); return list; }());
+    }
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = qEnvironmentVariable("PRISM_ENGINE_ADAPTER", QStringLiteral("hardware"));
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    QVERIFY(window.engine().requestSync(protocol::Command::MonitorSubscribe, json::Object{{"view", "program"}, {"maxRate", 1000}, {"transport", "ring"}}, &error).isObject());
+    for (const std::string& id : clips) { state.trigger(top, id, window.now()); QTest::qWait(600); }
+    platform::SharedMemory ring = platform::SharedMemory::open(window.engine().framesName().toStdString(), ring::regionSize(1920 * 1080));
+    std::vector<std::uint8_t> pixels(1920 * 1080 * 4);
+    std::vector<double> times;
+    for (int round = 0; round < 120; ++round) {
+      const int next = round % 2;  // the other one plays
+      QTest::qWait(90 + round * 7 % 23);  // anywhere between two frames
+      const double pressed = platform::now();
+      window.midi().inject({0x90, static_cast<std::uint8_t>(60 + next), 100}, QStringLiteral("test"));
+      for (const double deadline = pressed + 1; platform::now() < deadline;) {
+        QTest::qWait(1);
+        ring::Snapshot snapshot;
+        if (!ring::readNewest(ring.data(), pixels.data(), pixels.size(), snapshot) || snapshot.stamp < pressed) continue;
+        const std::uint8_t* middle = pixels.data() + (static_cast<std::size_t>(snapshot.height) / 2 * snapshot.width + snapshot.width / 2) * 4;
+        if (middle[next ? 1 : 0] > 200 && middle[next ? 0 : 1] < 50) { times.push_back((snapshot.stamp - pressed) * 1000); break; }
+      }
+    }
+    QVERIFY2(times.size() > 100, qPrintable(QString::number(times.size())));
+    std::sort(times.begin(), times.end());
+    qInfo().noquote() << QStringLiteral("MIDI note to drawn frame: median %1 ms, 99% within %2 ms, %3 of %4 notes").arg(times[times.size() / 2], 0, 'f', 1).arg(times[times.size() * 99 / 100], 0, 'f', 1).arg(times.size()).arg(120);
+    QVERIFY(times[times.size() / 2] < 34);
+  }
+
+  // The stability run of docs/ACCEPTANCE.md (V16), only when asked for:
+  //   PRISM_UI_SOAK_MINUTES=120 PRISM_UI_SOAK_MEDIA=<folder with three movies> PRISM_UI_SOAK_LOG=<file.csv>
+  // Three 1080p movies with sound (the master is at 0), two effects a layer
+  // and one on the composition, an output and the preview; columns and decks
+  // change, outputs close and open, files are put in again and pieces are
+  // recorded. One line of the log a minute.
+  void soak() {
+#ifndef _WIN32
+    QSKIP("Windows only");
+#else
+    const double minutes = qEnvironmentVariable("PRISM_UI_SOAK_MINUTES").toDouble();
+    // Seconds from one recording to the next; 20 puts sixty starts into twenty minutes.
+    const int recordEvery = qEnvironmentVariableIsSet("PRISM_UI_SOAK_RECORD_EVERY") ? std::max(20, qEnvironmentVariableIntValue("PRISM_UI_SOAK_RECORD_EVERY")) : 300;
+    if (minutes <= 0) QSKIP("PRISM_UI_SOAK_MINUTES is not set");
+    const QStringList movies = QDir(qEnvironmentVariable("PRISM_UI_SOAK_MEDIA")).entryList({QStringLiteral("*.mp4"), QStringLiteral("*.mov")}, QDir::Files);
+    QVERIFY(movies.size() >= 3);
+    const auto movie = [&](int i) { return QDir(qEnvironmentVariable("PRISM_UI_SOAK_MEDIA")).filePath(movies[i % movies.size()]); };
+    QFile log(qEnvironmentVariable("PRISM_UI_SOAK_LOG"));
+    QVERIFY(log.open(QIODevice::WriteOnly));
+    QTemporaryDir recordings;
+    MainWindow window;
+    window.resize(1600, 960);
+    window.show();
+    ProjectState& state = window.state();
+    state.setCompositionSize(1920, 1080);
+    state.setOwnerValue("", "masterVolume", 0);
+    window.preferences().recordFolder = recordings.path();
+    window.preferences().recordFormat = QStringLiteral("h264");
+    QString error;
+    std::vector<std::string> layers;
+    for (const json::Value* layer : state.layersTopDown()) layers.push_back(str(layer->find("id")).toStdString());
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+      for (int column = 0; column < 3; ++column) QVERIFY2(!state.placeMedia(layers[i], column, "video", QDir::toNativeSeparators(movie(static_cast<int>(i) + column)).toStdString(), "movie", &error).empty(), qPrintable(error));
+      QVERIFY(!state.addEffect(ProjectState::layerPath(layers[i]), "colorize", &error).empty());
+      QVERIFY(!state.addEffect(ProjectState::layerPath(layers[i]), "blur", &error).empty());
+      state.setLayerValue(layers[i], "opacity", 0.8);
+    }
+    QVERIFY(!state.addEffect("", "brightness-contrast", &error).empty() || !state.addEffect("", "colorize", &error).empty());
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = qEnvironmentVariable("PRISM_ENGINE_ADAPTER", QStringLiteral("hardware"));
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    window.engine().requestSync(protocol::Command::AudioConfig, json::Object{{"outputDevice", "default"}}, &error);
+    const bool sound = error.isEmpty();
+    QTest::qWait(500);  // the master is at 0 before anything plays
+    // The output: a display's window, never shown (--hidden-outputs).
+    QTRY_VERIFY_WITH_TIMEOUT(!window.displays().empty(), 10000);
+    window.showOutputEditor();
+    OutputEditor* editor = window.outputEditor();
+    json::Value config = editor->config();
+    json::Object device = window.displays()[0].asObject();
+    (*json::mutableObject((*json::mutableArray(*const_cast<json::Value*>(config.find("screens"))))[0]))["device"] =
+        json::Object{{"type", "display"}, {"displayId", device["id"]}, {"width", device["width"]}, {"height", device["height"]}};
+    state.setCompositionValue("advancedOutput", config);
+    editor->hide();
+    const auto outputs = [&](bool open) { window.engine().request(open ? protocol::Command::OutputOpen : protocol::Command::OutputClose, json::Object{{"screens", "all"}}); };
+    outputs(true);
+    const auto column = [&](int at) { for (const std::string& id : layers) if (const json::Value* clip = state.clipAt(*state.layer(id), at)) state.trigger(id, str(clip->find("id")).toStdString(), window.now()); };
+    column(0);
+    emit window.clipGrid()->clipSelected(QString::fromStdString(layers[0]), QString::fromStdString(str(state.clipAt(*state.layer(layers[0]), 0)->find("id")).toStdString()));
+
+    EngineStatus status;
+    QVERIFY2(status.open(window.engine().statusName(), &error), qPrintable(error));
+    HANDLE engine = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(window.engine().processId()));
+    QVERIFY(engine);
+    const auto closing = qScopeGuard([&] { CloseHandle(engine); });
+    struct Use { double megabytes = 0; DWORD handles = 0; double seconds = 0; };
+    const auto use = [](HANDLE process) {
+      Use out;
+      PROCESS_MEMORY_COUNTERS_EX memory{};
+      GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
+      out.megabytes = static_cast<double>(memory.PrivateUsage) / 1048576;
+      GetProcessHandleCount(process, &out.handles);
+      FILETIME created, exited, kernel, user;
+      GetProcessTimes(process, &created, &exited, &kernel, &user);
+      const auto seconds = [](const FILETIME& t) { return static_cast<double>((static_cast<quint64>(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e7; };
+      out.seconds = seconds(kernel) + seconds(user);
+      return out;
+    };
+    log.write("minute,fps,cpu p50,cpu p99,gpu p50,gpu p99,missed,engine MB,engine handles,engine cores,ui MB,ui handles,ui cores,problems\n");
+    QElapsedTimer clock;
+    clock.start();
+    std::vector<double> cpu, gpu;
+    double fps = 0;
+    int samples = 0, second = 0, problems = 0;
+    std::uint32_t missedBefore = 0, missedFirst = 0;
+    std::vector<Use> engineUse, uiUse;
+    Use engineLast = use(engine), uiLast = use(GetCurrentProcess());
+    QSignalSpy events(&window.engine(), &EngineConnection::event);
+    const auto percentile = [](std::vector<double> values, double at) { if (values.empty()) return 0.0; std::sort(values.begin(), values.end()); return values[std::min(values.size() - 1, static_cast<std::size_t>(at * static_cast<double>(values.size())))]; };
+    while (clock.elapsed() < minutes * 60000) {
+      for (int i = 0; i < 20; ++i) {
+        QTest::qWait(50);
+        if (const auto now = status.read()) { cpu.push_back(now->cpuMs); gpu.push_back(now->gpuMs); fps += now->fps; ++samples; if (!missedBefore && !second) missedBefore = now->missed; }
+      }
+      ++second;
+      QVERIFY2(window.engine().connected(), "the engine stopped");
+      if (second % 10 == 0) column(second / 10 % 3);
+      if (second % 75 == 0) { const auto decks = state.decks(); state.selectDeck(decks[static_cast<std::size_t>(second / 75) % decks.size()].first); }
+      if (second % 120 == 0) outputs(false);
+      if (second % 120 == 5) outputs(true);
+      if (second % recordEvery == recordEvery / 10 || (second % recordEvery == recordEvery / 10 + 10 && window.recording())) window.toggleRecording();
+      if (second % 300 == 100) for (const QString& file : QDir(recordings.path()).entryList(QDir::Files | QDir::Hidden)) QFile::remove(recordings.filePath(file));
+      if (second % 180 == 90)  // another file into a clip that may be playing, and back the next time
+        if (const json::Value* clip = state.clipAt(*state.layer(layers[0]), 1)) state.relink({{str(clip->find("id")).toStdString(), QDir::toNativeSeparators(movie(second / 180)).toStdString()}});
+      if (second % 60) continue;
+      for (const auto& event : events) if (event[0].toInt() == static_cast<int>(protocol::Event::Error)) { ++problems; qWarning().noquote() << "soak:" << QString::fromStdString(json::serialize(event[1].value<json::Value>())); }
+      events.clear();
+      const auto now = status.read();
+      const std::uint32_t missed = now ? now->missed : 0;
+      const Use engineNow = use(engine), uiNow = use(GetCurrentProcess());
+      log.write(QStringLiteral("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14\n").arg(second / 60).arg(samples ? fps / samples : 0, 0, 'f', 2).arg(percentile(cpu, 0.5), 0, 'f', 2).arg(percentile(cpu, 0.99), 0, 'f', 2)
+                    .arg(percentile(gpu, 0.5), 0, 'f', 2).arg(percentile(gpu, 0.99), 0, 'f', 2).arg(missed - missedBefore).arg(engineNow.megabytes, 0, 'f', 0).arg(engineNow.handles).arg((engineNow.seconds - engineLast.seconds) / 60, 0, 'f', 2)
+                    .arg(uiNow.megabytes, 0, 'f', 0).arg(uiNow.handles).arg((uiNow.seconds - uiLast.seconds) / 60, 0, 'f', 2).arg(problems).toUtf8());
+      log.flush();
+      engineUse.push_back(engineNow);
+      uiUse.push_back(uiNow);
+      engineLast = engineNow;
+      uiLast = uiNow;
+      missedBefore = missed;
+      if (second == 60) missedFirst = missed;
+      cpu.clear(); gpu.clear(); fps = 0; samples = 0;
+    }
+    if (sound) window.engine().requestSync(protocol::Command::AudioConfig, json::Object{{"outputDevice", json::Value()}}, &error);
+    QCOMPARE(problems, 0);
+    if (engineUse.size() < 30) return;  // a trial run
+    // Flat after a warm-up of a quarter: the highest of the last quarter against the second.
+    const auto highest = [](const std::vector<Use>& list, std::size_t quarter, auto field) { double most = 0; for (std::size_t i = quarter * list.size() / 4; i < (quarter + 1) * list.size() / 4; ++i) most = std::max(most, static_cast<double>(list[i].*field)); return most; };
+    const auto middle = [](const std::vector<Use>& list, std::size_t quarter) {
+      std::vector<DWORD> values;
+      for (std::size_t i = quarter * list.size() / 4; i < (quarter + 1) * list.size() / 4; ++i) values.push_back(list[i].handles);
+      std::sort(values.begin(), values.end());
+      return static_cast<double>(values[values.size() / 2]);
+    };
+    for (const auto& [list, name] : {std::pair{&engineUse, "engine"}, {&uiUse, "interface"}}) {
+      const double early = highest(*list, 1, &Use::megabytes), late = highest(*list, 3, &Use::megabytes);
+      QVERIFY2(late < early * 1.1 + 50, qPrintable(QStringLiteral("%1 memory grew from %2 to %3 MB").arg(QLatin1String(name)).arg(early).arg(late)));
+      // Handles hardly move: the middle value of each quarter, close enough to see one kept per recording.
+      const double before = middle(*list, 1), after = middle(*list, 3);
+      QVERIFY2(after <= before + 8, qPrintable(QStringLiteral("%1 handles grew from %2 to %3").arg(QLatin1String(name)).arg(before).arg(after)));
+    }
+    // Frames later than one and a half refreshes, after the first minute: none (docs/cpp-port-plan.md, section 7).
+    QCOMPARE(missedBefore - missedFirst, 0u);
+#endif
+  }
+
+  // tests/ui/editing.spec.js and persistent-clips.spec.js: the clipboard,
+  // several clips at once, decks and columns while clips play, clips on every deck.
+  void editingWhilePlaying() {
+    MainWindow window;
+    window.resize(1600, 1000);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    ClipGrid* grid = window.clipGrid();
+    using Part = ClipGrid::Part;
+    const std::string layerId = grid->layerAt(0);
+    const auto name = [&](int column) { QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, column).center()); };
+    // A playing clip is cut and pasted on another deck without starting again.
+    const std::string playing = grid->clipAt(0, 1);
+    state.trigger(layerId, playing, 10);
+    state.transportFrame(10);
+    state.transportFrame(12);
+    const double before = *state.clipPosition(layerId, playing);
+    QVERIFY(before > 0.1);
+    name(1);
+    window.copyClips(true);
+    const auto decks = state.decks();
+    state.selectDeck(decks[1].first);
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, 6).center());
+    QCOMPARE(window.selectedColumn(), 6);
+    window.pasteClips();
+    QCOMPARE(grid->clipAt(0, 6), playing);
+    QCOMPARE(state.activeClip(layerId), playing);
+    state.transportFrame(12);
+    QVERIFY2(std::abs(*state.clipPosition(layerId, playing) - before) < 0.02, qPrintable(QString::number(*state.clipPosition(layerId, playing))));
+    // Pasted again it is a copy of its own.
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, 7).center());
+    window.pasteClips();
+    QVERIFY(!grid->clipAt(0, 7).empty() && grid->clipAt(0, 7) != playing);
+    state.selectDeck(decks[0].first);
+    QVERIFY(grid->clipAt(0, 1).empty());
+    // Shift selects a range, whose clips take an opacity together; nothing is triggered.
+    name(0);
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, Qt::ShiftModifier, grid->slotRect(0, 3).center());
+    QCOMPARE(state.selectedClips.size(), std::size_t(3));
+    QCOMPARE(state.activeClip(layerId), playing);
+    auto* opacity = window.inspector()->clipProperties()->findChild<ValueBox*>(QStringLiteral("value:opacity"));
+    opacity->setValue(0.5);
+    for (const int column : {0, 2, 3}) QCOMPARE(state.clipAt(*state.layer(layerId), column)->find("opacity")->asNumber(), 0.5);
+    // They are copied as a block, and only where the whole block fits.
+    window.copyClips(false);
+    const std::size_t toasts = static_cast<std::size_t>(window.toasts()->visibleMessages().size());
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, 6).center());
+    window.pasteClips();
+    QVERIFY(static_cast<std::size_t>(window.toasts()->visibleMessages().size()) > toasts && grid->clipAt(0, 6).empty());
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, 4).center());
+    window.pasteClips();
+    QCOMPARE(grid->clipName(0, 4), grid->clipName(0, 0));
+    QCOMPARE(grid->clipName(0, 7), grid->clipName(0, 3));
+    QCOMPARE(state.selectedClips.size(), std::size_t(3));
+    state.removeClips();
+    QVERIFY(grid->clipAt(0, 4).empty() && grid->clipAt(0, 6).empty() && grid->clipAt(0, 7).empty());
+    // Decks and columns change around what plays.
+    const std::string other = grid->layerAt(1), steady = grid->clipAt(1, 0);
+    state.trigger(other, steady, 20);
+    state.transportFrame(20);
+    state.transportFrame(21);
+    const double place = *state.clipPosition(other, steady);
+    const auto still = [&] { state.transportFrame(21); return state.activeClip(other) == steady && std::abs(*state.clipPosition(other, steady) - place) < 0.02; };
+    QVERIFY(state.addDeck().isEmpty() && still());
+    const std::string added = state.decks().back().first;
+    QVERIFY(state.moveDeck(added, 0).isEmpty() && still());
+    QCOMPARE(state.decks().front().first, added);
+    QVERIFY(state.removeDeck(added).isEmpty() && still());
+    QVERIFY(state.insertColumn(0).isEmpty() && still());
+    QCOMPARE(grid->clipAt(1, 1), steady);
+    QVERIFY(state.removeColumn(0).isEmpty() && still());
+    // A clip on every deck: shown there, over what the deck has, which can be taken out.
+    QVERIFY(state.setPersistent(steady, true).isEmpty());
+    state.selectDeck(decks[1].first);
+    const std::string owner = grid->layerAt(1);
+    QCOMPARE(grid->clipAt(1, 0), steady);
+    const json::Value* covered = state.coveredAt(*state.layer(owner), 0);
+    QVERIFY(covered);
+    const std::string below = str(covered->find("id")).toStdString();
+    QVERIFY(state.placeSource(owner, 0, "solid", nullptr).empty());  // covered: nothing goes there
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->slotRect(1, 0).topLeft() + QPoint(10, 10));  // its small picture
+    QCOMPARE(state.selectedClipId, below);
+    QVERIFY(state.moveClip(below, owner, 7, false).isEmpty());
+    QCOMPARE(grid->clipAt(1, 7), below);
+    QVERIFY(!state.coveredAt(*state.layer(owner), 0));
+    // Its settings are reached from here, and it goes away everywhere.
+    state.setClipValue(owner, steady, "name", "Everywhere");
+    QCOMPARE(grid->clipName(1, 0), QStringLiteral("Everywhere"));
+    state.removeClip(owner, 0);
+    QVERIFY(grid->clipAt(1, 0).empty());
+    state.selectDeck(decks[0].first);
+    QVERIFY(grid->clipAt(1, 0).empty());
+    // A locked layer keeps its clips.
+    state.setLayerValue(owner, "locked", true);
+    QVERIFY(state.placeSource(owner, 5, "solid", nullptr).empty());
+    QVERIFY(!state.layer(owner)->find("clips")->find(decks[0].first)->asArray()[5].isObject());
+  }
+
+  // tests/ui/features-2.spec.js and performance.spec.js: sums in number fields,
+  // clips that play while held, every clip's direction, the slot menu, effect clips.
+  void smallerScenarios() {
+    QCOMPARE(*ValueBox::evaluate(QStringLiteral("1920/3"), 0), 640.0);
+    QCOMPARE(*ValueBox::evaluate(QStringLiteral("/2"), 50), 25.0);
+    QCOMPARE(*ValueBox::evaluate(QStringLiteral("(1+2)*-3"), 0), -9.0);
+    QVERIFY(!ValueBox::evaluate(QStringLiteral("2x"), 0) && !ValueBox::evaluate(QStringLiteral("1/0"), 0) && !ValueBox::evaluate(QString(), 0));
+    MainWindow window;
+    window.resize(1600, 1000);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    ClipGrid* grid = window.clipGrid();
+    using Part = ClipGrid::Part;
+    const std::string layerId = grid->layerAt(0);
+    // Typed into a field; the arrows nudge, with Shift ten times as far.
+    auto* scale = window.inspector()->layerProperties()->findChild<ValueBox*>(QStringLiteral("value:scale"));
+    window.inspector()->showTab(Inspector::Layer);
+    scale->setFocus();
+    scale->selectAll();
+    QTest::keyClicks(scale, QStringLiteral("300/2"));
+    QTest::keyClick(scale, Qt::Key_Return);
+    QCOMPARE(state.layer(layerId)->find("scale")->asNumber(), 1.5);
+    QTest::keyClick(scale, Qt::Key_Up);
+    const double step = state.layer(layerId)->find("scale")->asNumber() - 1.5;
+    QVERIFY(step > 0);
+    QTest::keyClick(scale, Qt::Key_Up, Qt::ShiftModifier);
+    QVERIFY2(std::abs(state.layer(layerId)->find("scale")->asNumber() - 1.5 - 11 * step) < 1e-6, qPrintable(QStringLiteral("%1 after %2").arg(state.layer(layerId)->find("scale")->asNumber()).arg(step)));
+    // Piano clips play while the mouse holds them.
+    const std::string clipId = grid->clipAt(0, 2);
+    state.setClipValue(layerId, clipId, "triggerStyle", "piano");
+    QTest::mousePress(grid->viewport(), Qt::LeftButton, {}, grid->slotRect(0, 2).center());
+    state.transportFrame(5);
+    QCOMPARE(state.activeClip(layerId), clipId);
+    QTest::mouseRelease(grid->viewport(), Qt::LeftButton, {}, grid->slotRect(0, 2).center());
+    state.transportFrame(5.1);
+    QVERIFY(state.activeClip(layerId) != clipId);
+    // Clips that play on the selected layer go to the one selected before the click.
+    const std::string target = grid->layerAt(2), sent = grid->clipAt(0, 3);
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->layerNameRect(2).center());
+    state.setClipValue(layerId, sent, "clipTarget", "selected");
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->slotRect(0, 3).center());
+    state.transportFrame(6);
+    QCOMPARE(state.activeClip(target), sent);
+    // Every clip backwards; pinned, the next one too; pinned again, no more.
+    state.trigger(layerId, grid->clipAt(0, 0), 7);
+    state.transportFrame(7);
+    const auto direction = [&](const std::string& id) { return state.resolve(state.clipPath(layerId, id))->find("direction")->asNumber(); };
+    QVERIFY(state.setDirection("backward", true).isEmpty());
+    QCOMPARE(direction(grid->clipAt(0, 0)), -1.0);
+    QCOMPARE(str(state.project().find("directionPin")), QStringLiteral("backward"));
+    state.trigger(layerId, grid->clipAt(0, 1), 8);
+    state.transportFrame(8);
+    QCOMPARE(direction(grid->clipAt(0, 1)), -1.0);
+    QVERIFY(state.setDirection("backward", true).isEmpty());
+    QVERIFY(state.project().find("directionPin")->isNull());
+    // An empty slot's menu, and an effect dropped there.
+    {
+      std::unique_ptr<QMenu> menu(grid->cellMenu(0, 5));
+      for (const char* item : {"importMedia", "importSequence", "quick:solid", "quick:gradient", "quick:text-animator", "effectClip", "addSource"}) QVERIFY2(menu->findChild<QAction*>(QLatin1String(item)), item);
+      menu->findChild<QAction*>(QStringLiteral("quick:gradient"))->trigger();
+    }
+    QCOMPARE(str(state.clipAt(*state.layer(layerId), 5)->find("source")), QStringLiteral("gradient"));
+    emit grid->effectDropped(QString::fromStdString(layerId), 6, QString(), QStringLiteral("threshold"), false);
+    const json::Value* effectClip = state.clipAt(*state.layer(layerId), 6);
+    QVERIFY(effectClip);
+    QCOMPARE(str(effectClip->find("kind")), QStringLiteral("effect"));
+    QCOMPARE(effectClip->find("effects")->asArray().size(), std::size_t(1));
+    // An image sequence asks for its first picture and its speed.
+    QTemporaryDir dir;
+    for (int i = 1; i <= 3; ++i) { QImage picture(16, 16, QImage::Format_RGB32); picture.fill(Qt::red); QVERIFY(picture.save(dir.filePath(QStringLiteral("frame_%1.png").arg(i, 3, 10, QLatin1Char('0'))))); }
+    window.chooseFiles = [&](const QString&, const QString&, bool) { return QStringList{dir.filePath(QStringLiteral("frame_001.png"))}; };
+    window.chooseRate = [] { return 12.5; };
+    emit grid->importRequested(QString::fromStdString(layerId), 7, true);
+    QCOMPARE(state.clipAt(*state.layer(layerId), 7)->find("sequenceFps")->asNumber(), 12.5);
+    {
+      std::unique_ptr<QMenu> file(grid->cellMenu(0, 7)), generator(grid->cellMenu(0, 5));
+      QVERIFY(file->findChild<QAction*>(QStringLiteral("reveal")) && !generator->findChild<QAction*>(QStringLiteral("reveal")));
+    }
+    // A mask, with its switches and place in the order; notes; all kept by the project file.
+    PropertyPanel* layer = window.inspector()->layerProperties();
+    layer->findChild<QPushButton*>(QStringLiteral("maskChoose"))->click();
+    QCOMPARE(layer->findChild<QLabel*>(QStringLiteral("maskFile"))->text(), QStringLiteral("frame_001.png"));
+    layer->findChild<QCheckBox*>(QStringLiteral("mask:invert"))->setChecked(true);
+    auto* order = layer->findChild<QComboBox*>(QStringLiteral("param:renderOrder"));
+    emit order->activated(2);
+    window.inspector()->compositionProperties()->findChild<QPlainTextEdit*>(QStringLiteral("description"))->setPlainText(QStringLiteral("For the opening"));
+    const json::Value saved = state.serialized();
+    ProjectState opened;
+    opened.load(saved);
+    const json::Value* kept = opened.layer(state.selectedLayerId.toStdString());
+    QVERIFY(kept->find("mask")->find("invert")->asBool() && kept->find("mask")->find("enabled")->asBool());
+    QCOMPARE(json::serialize(*kept->find("renderOrder")), std::string(R"(["mask","effects","transform"])"));
+    QCOMPARE(str(opened.project().find("description")), QStringLiteral("For the opening"));
+    layer->findChild<QPushButton*>(QStringLiteral("maskRemove"))->click();
+    QVERIFY(state.layer(state.selectedLayerId.toStdString())->find("mask")->isNull());
+  }
+
+  // Values read as the rows write them.
+  void rowValues() {
+    ValueBox box;
+    box.setRange(0, 10);
+    box.setDecimals(3);
+    QCOMPARE(box.textFromValue(1), QStringLiteral("1"));
+    QCOMPARE(box.textFromValue(2.5), QStringLiteral("2.5"));
+    box.setPercent(true);
+    QCOMPARE(box.textFromValue(1), QStringLiteral("100 %"));
+    QCOMPARE(box.textFromValue(0.505), QStringLiteral("50.5 %"));
+    QCOMPARE(box.valueFromText(QStringLiteral("25 %")), 0.25);
+    QCOMPARE(box.valueFromText(QStringLiteral("150")), 1.5);
   }
 
   void splitterSizesAreRememberedAcrossWindows() {
@@ -159,11 +781,9 @@ class UiTests : public QObject {
     MainWindow again;
     again.show();
     QVERIFY(QTest::qWaitForWindowExposed(&again));
-    // The split is kept as a proportion: the new window may be a different height.
-    auto share = [](const QList<int>& s) { return double(s.value(0)) / std::max(1, s.value(0) + s.value(1)); };
-    QVERIFY2(std::abs(share(again.mainSplitter()->sizes()) - share(sizes)) < 0.03,
-             qPrintable(QStringLiteral("%1 vs %2").arg(share(again.mainSplitter()->sizes())).arg(share(sizes))));
-    QVERIFY(std::abs(share(sizes) - 0.5) < 0.03);
+    // The clip bank keeps its height, whatever the window has.
+    QVERIFY2(std::abs(again.mainSplitter()->sizes().value(0) - sizes.value(0)) < 8, qPrintable(QStringLiteral("%1 vs %2").arg(again.mainSplitter()->sizes().value(0)).arg(sizes.value(0))));
+    QVERIFY(std::abs(double(sizes.value(0)) / (sizes.value(0) + sizes.value(1)) - 0.5) < 0.03);
     QSettings().clear();
   }
 
@@ -176,10 +796,10 @@ class UiTests : public QObject {
     QCOMPARE(grid->rowCount(), static_cast<int>(layers.size()));
     QCOMPARE(grid->columnCount(), window.state().columns());
     for (int row = 0; row < grid->rowCount(); ++row) {
-      QCOMPARE(grid->verticalHeaderItem(row)->text(), str(layers[static_cast<std::size_t>(row)]->find("name")));
+      QCOMPARE(grid->layerName(row), str(layers[static_cast<std::size_t>(row)]->find("name")));
       for (int column = 0; column < grid->columnCount(); ++column) {
         const json::Value* clip = window.state().clipAt(*layers[static_cast<std::size_t>(row)], column);
-        QCOMPARE(grid->item(row, column)->text(), clip ? str(clip->find("name")) : QString());
+        QCOMPARE(grid->clipName(row, column), clip ? str(clip->find("name")) : QString());
       }
     }
   }
@@ -198,13 +818,13 @@ class UiTests : public QObject {
     window.state().transportFrame(1.0);
     QCOMPARE(window.state().activeClip(layerId), clipId);
     grid->refreshPlayback();
-    QCOMPARE(grid->item(cells.row, cells.clipColumn)->data(Qt::AccessibleDescriptionRole).toString(), QStringLiteral("playing"));
+    QCOMPARE(grid->slotState(cells.row, cells.clipColumn), QStringLiteral("playing"));
     QCOMPARE(window.state().selectedLayerId.toStdString(), layerId);
     QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, cellCenter(grid, cells.row, cells.emptyColumn));
     window.state().transportFrame(2.0);
     QCOMPARE(window.state().activeClip(layerId), std::string());
     grid->refreshPlayback();
-    QCOMPARE(grid->item(cells.row, cells.clipColumn)->data(Qt::AccessibleDescriptionRole).toString(), QStringLiteral("loaded"));
+    QCOMPARE(grid->slotState(cells.row, cells.clipColumn), QStringLiteral("loaded"));
   }
 
   // The inspector shows the selected layer and writes its edits to the project.
@@ -214,7 +834,7 @@ class UiTests : public QObject {
     ClipGrid* grid = window.clipGrid();
     Inspector* inspector = window.inspector();
     const std::string layerId = grid->layerAt(1);
-    QTest::mouseClick(grid->verticalHeader()->viewport(), Qt::LeftButton, {}, QPoint(10, grid->verticalHeader()->sectionViewportPosition(1) + 10));
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->layerNameRect(1).center());
     QCOMPARE(window.state().selectedLayerId.toStdString(), layerId);
     QSignalSpy changed(&window.state(), &ProjectState::edited);
     inspector->opacity()->setValue(250);
@@ -236,7 +856,7 @@ class UiTests : public QObject {
     QCOMPARE(str(ops.front().find("path")), QStringLiteral("layers/%1/opacity").arg(QString::fromStdString(layerId)));
     QCOMPARE(ops.front().find("value")->asNumber(), 0.25);
     // Another layer shows its own values.
-    QTest::mouseClick(grid->verticalHeader()->viewport(), Qt::LeftButton, {}, QPoint(10, grid->verticalHeader()->sectionViewportPosition(0) + 10));
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->layerNameRect(0).center());
     QVERIFY(inspector->opacity()->value() != 250 || window.state().layer(grid->layerAt(0))->find("opacity")->asNumber() == 0.25);
     QVERIFY(!inspector->bypass()->isChecked());
   }
@@ -258,7 +878,7 @@ class UiTests : public QObject {
     const auto layers = window.state().layersTopDown();
     for (int column = 0; column < window.clipGrid()->columnCount(); ++column) {
       const json::Value* clip = window.state().clipAt(*layers[0], column);
-      QCOMPARE(window.clipGrid()->item(0, column)->text(), clip ? str(clip->find("name")) : QString());
+      QCOMPARE(window.clipGrid()->clipName(0, column), clip ? str(clip->find("name")) : QString());
     }
     const auto ops = window.state().takeOps();
     QCOMPARE(ops.size(), std::size_t(1));
@@ -275,7 +895,7 @@ class UiTests : public QObject {
     window.resize(1360, 900);
     window.show();
     ClipGrid* grid = window.clipGrid();
-    auto names = [&] { QStringList out; for (int row = 0; row < grid->rowCount(); ++row) out << grid->verticalHeaderItem(row)->text(); return out; };
+    auto names = [&] { QStringList out; for (int row = 0; row < grid->rowCount(); ++row) out << grid->layerName(row); return out; };
     auto run = [&](int row, const char* action) {
       std::unique_ptr<QMenu> menu(grid->layerMenu(row));
       QAction* item = menu->findChild<QAction*>(QString::fromLatin1(action));
@@ -392,9 +1012,137 @@ class UiTests : public QObject {
     QCOMPARE(problems.count(), 1);
     QCOMPARE(stack->list()->count(), 1);
     // Another layer has its own (empty) stack.
-    QTest::mouseClick(window.clipGrid()->verticalHeader()->viewport(), Qt::LeftButton, {},
-                      QPoint(10, window.clipGrid()->verticalHeader()->sectionViewportPosition(2) + 10));
+    QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->layerNameRect(2).center());
     QCOMPARE(stack->list()->count(), 0);
+  }
+
+  // tests/ui/features.spec.js: "only the grip reorders effects". Here the name
+  // is the grip; its parameters are below the list.
+  void effectsReorderByDragging() {
+    MainWindow window;
+    window.resize(1360, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    const std::string owner = ProjectState::layerPath(state.selectedLayerId.toStdString());
+    EffectStack* stack = window.inspector()->effects();
+    for (const char* type : {"hue-rotate", "blur", "threshold"}) QVERIFY(stack->add(QLatin1String(type)));
+    const auto order = [&] { QStringList out; for (const json::Value& effect : state.ownerValue(owner)->find("effects")->asArray()) out << str(effect.find("type")); return out.join(QLatin1Char(' ')); };
+    QListWidget* list = stack->list();
+    const auto drag = [&](int from, int to, bool below, bool drop = true) {
+      QMimeData mime;
+      mime.setData(QLatin1String(EffectList::kMoveMime), list->item(from)->data(Qt::UserRole + 1).toString().toUtf8());
+      const QRect target = list->visualItemRect(list->item(to));
+      const QPoint at(target.center().x(), below ? target.bottom() - 1 : target.top() + 1);
+      QDragEnterEvent enter(at, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(list->viewport(), &enter);
+      QDragMoveEvent move(at, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(list->viewport(), &move);
+      if (!enter.isAccepted() || !move.isAccepted()) return false;
+      if (!drop) { QDragLeaveEvent leave; QApplication::sendEvent(list->viewport(), &leave); return true; }
+      QDropEvent dropped(QPointF(at), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(list->viewport(), &dropped);
+      return dropped.isAccepted();
+    };
+    state.takeOps();
+    QVERIFY(drag(1, 0, false));  // blur above the first
+    QCOMPARE(order(), QStringLiteral("blur hue-rotate threshold"));
+    auto ops = state.takeOps();
+    QCOMPARE(ops.size(), std::size_t(1));
+    QCOMPARE(str(ops[0].find("op")), QStringLiteral("move"));
+    QCOMPARE(list->currentRow(), 0);  // the moved one is shown
+    QVERIFY(drag(0, 2, true));  // below the last
+    QCOMPARE(order(), QStringLiteral("hue-rotate threshold blur"));
+    QCOMPARE(list->currentRow(), 2);
+    QVERIFY(drag(0, 1, true));  // between the others
+    QCOMPARE(order(), QStringLiteral("threshold hue-rotate blur"));
+    state.takeOps();
+    QVERIFY(drag(0, 0, true));  // where it is
+    QVERIFY(drag(0, 2, true, false));  // let go outside
+    QVERIFY(state.takeOps().empty());
+    // Another stack's effect is refused; a new one goes on to the panel, which takes it.
+    const auto enters = [&](const char* format, const char* what) {
+      QMimeData mime;
+      mime.setData(QLatin1String(format), what);
+      QDragEnterEvent enter(QPoint(5, 5), Qt::MoveAction | Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(list->viewport(), &enter);
+      return enter.isAccepted();
+    };
+    QVERIFY(!enters(EffectList::kMoveMime, "another"));
+    QVERIFY(enters(ClipGrid::kEffectMime, "video:invert"));
+    // A press on a parameter never moves an effect.
+    auto* slider = stack->params()->findChild<QSlider*>(QStringLiteral("effectOpacity"));
+    QVERIFY(slider);
+    QTest::mousePress(slider, Qt::LeftButton, {}, QPoint(slider->width() - 3, slider->height() / 2));
+    QTest::mouseMove(slider, QPoint(slider->width() / 3, slider->height() / 2));
+    QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(slider->width() / 3, slider->height() / 2));
+    QCOMPARE(order(), QStringLiteral("threshold hue-rotate blur"));
+  }
+
+  // tests/ui/performance.spec.js: "preferences keep the inspector fixed while
+  // triggering and survive reload", and what each setting shows and hides.
+  void interfacePreferences() {
+    const auto restore = qScopeGuard([before = Preferences::read()] { before.write(); });
+    Preferences preferences;
+    QVERIFY(preferences.clipPanelFollowsTrigger && preferences.showAudioControls && !preferences.showLayerTransport && !preferences.showTransitions);
+    {
+      PreferencesDialog dialog(preferences);
+      for (const char* name : {"clipPanelFollowsTrigger", "showAudioControls", "showLayerTransport", "showTransitions"}) dialog.findChild<QCheckBox*>(QLatin1String(name))->toggle();
+      preferences = dialog.result();
+    }
+    QVERIFY(!preferences.clipPanelFollowsTrigger && !preferences.showAudioControls && preferences.showLayerTransport && preferences.showTransitions);
+    using Part = ClipGrid::Part;
+    {
+      MainWindow usual;  // as the program starts
+      QCOMPARE(usual.clipGrid()->slotRect(0, 0).x(), ClipGrid::kFirst);
+      QVERIFY(!usual.clipGrid()->partRect(0, Part::Volume).isEmpty() && usual.clipGrid()->partRect(0, Part::Pause).isEmpty());
+    }
+    preferences.write();  // and read by the next window
+    MainWindow window;
+    window.resize(1360, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    ClipGrid* grid = window.clipGrid();
+    QCOMPARE(grid->slotRect(0, 0).x(), ClipGrid::kFirst + ClipGrid::kExtra);
+    QVERIFY(grid->partRect(0, Part::Volume).isEmpty());
+    QVERIFY(!grid->partRect(0, Part::Opacity).intersects(grid->partRect(0, Part::Av)));
+    QVERIFY(!window.inspector()->layerAudio()->volume()->isVisible() && !window.masterMeter()->isVisible());
+    const auto click = [&](Part part, double across = 0.5) {
+      const QRect box = grid->partRect(0, part);
+      QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, QPoint(box.x() + static_cast<int>(across * box.width()), box.center().y()));
+    };
+    const std::string layerId = grid->layerAt(0);
+    // The clip panel stays on the clip that was selected.
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->partRect(0, Part::SlotName, 0).center());
+    const std::string chosen = state.selectedClipId;
+    QCOMPARE(chosen, grid->clipAt(0, 0));
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->slotRect(0, 1).center());
+    const std::string playing = grid->clipAt(0, 1);
+    QCOMPARE(state.activeClip(layerId), playing);
+    QCOMPARE(state.selectedClipId, chosen);
+    // The transport beside the strip.
+    const auto value = [&](const char* key) { const json::Value* v = state.clip(layerId, playing)->find(key); return v ? json::serialize(*v) : std::string(); };
+    click(Part::Pause);
+    QCOMPARE(value("paused"), std::string("true"));
+    click(Part::Backward);
+    QCOMPARE(value("paused"), std::string("false"));
+    QCOMPARE(value("direction"), std::string("-1"));
+    click(Part::Forward);
+    QCOMPARE(value("direction"), std::string("1"));
+    click(Part::Pause);
+    state.transportFrame(window.now());
+    click(Part::Playhead, 0.25);
+    QVERIFY2(std::abs(state.clipPosition(layerId, playing).value_or(-1) - 0.25) < 0.02, qPrintable(QString::number(state.clipPosition(layerId, playing).value_or(-1))));
+    // The transition.
+    click(Part::TransitionTime);
+    const double seconds = state.layer(layerId)->find("transition")->asNumber();
+    QVERIFY2(std::abs(seconds - 5) < 0.2, qPrintable(QString::number(seconds)));
+    QTimer::singleShot(0, &window, [] { if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) { for (QAction* action : menu->actions()) if (action->data().toString() == QLatin1String("random")) { menu->setActiveAction(action); QTest::keyClick(menu, Qt::Key_Return); return; } menu->close(); } });
+    click(Part::TransitionMode);
+    QCOMPARE(str(state.layer(layerId)->find("transitionMode")), QStringLiteral("random"));
+    window.grab();  // everything draws
+    if (const QString shots = qEnvironmentVariable("PRISM_UI_SHOTS"); !shots.isEmpty()) window.grab().save(QDir(shots).filePath(QStringLiteral("layer-controls.png")));
   }
 
   // The HAP converter probes movies, finds real transparency, and encodes
@@ -514,7 +1262,8 @@ class UiTests : public QObject {
   void prolinkPanelShowsSnapshots() {
     MainWindow window;
     ProLinkPanel* panel = window.prolinkPanel();
-    QVERIFY(!window.prolinkDock()->isVisible());  // until the View menu shows it
+    QCOMPARE(window.browser()->tabs()->tabText(BrowserPanel::Control), QStringLiteral("Control"));  // where it is
+    QVERIFY(window.browser()->isAncestorOf(panel));
     panel->applySnapshot(json::parse(R"({"running":true,"joined":true,"address":"10.0.0.5","number":5,
       "devices":[{"number":2,"name":"CDJ-3000","type":"cdj","ip":"10.0.0.2"},{"number":3,"name":"XDJ","type":"cdj","ip":"10.0.0.3"}],
       "players":[
@@ -552,6 +1301,308 @@ class UiTests : public QObject {
     QVERIFY(!panel->joinBox()->isChecked());
   }
 
+  // "When this song plays, play this clip in sync", and the master's tempo
+  // (tests/prolink-desktop.test.mjs, followProLink in src/app.js).
+  void prolinkDrivesTempoAndTriggers() {
+    MainWindow window;
+    window.resize(1360, 900);
+    window.show();
+    ProjectState& state = window.state();
+    ProLinkPanel* panel = window.prolinkPanel();
+    QVERIFY(panel->tempoBox()->isChecked() && !panel->onAirBox()->isChecked());
+    const std::string layerId = window.clipGrid()->layerAt(0), clipId = window.clipGrid()->clipAt(0, 1);
+    state.setClipValue(layerId, clipId, "duration", 400);
+    QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->partRect(0, ClipGrid::Part::SlotName, 1).center());
+    QCOMPARE(state.selectedClipId, clipId);
+    state.stopLayer(layerId);
+    double clock = 100;
+    panel->now = [&] { return clock; };
+    struct Player { bool playing = true, onAir = false, master = true; double position = 40, pitch = 0, bpm = 127.5; int track = 77; };
+    const auto snapshot = [&](const Player& p) {
+      panel->applySnapshot(json::Object{{"running", true}, {"joined", true}, {"address", "10.0.0.5"}, {"number", 5}, {"devices", json::Array{}},
+        {"players", json::Array{json::Object{{"number", 2}, {"name", "CDJ"}, {"playing", p.playing}, {"playState", p.playing ? "playing" : "paused"}, {"onAir", p.onAir}, {"master", p.master}, {"trackId", p.track},
+          {"pitch", p.pitch}, {"bpm", p.bpm}, {"position", p.position}, {"precise", true}, {"track", json::Object{{"title", "Strobe"}, {"artist", "deadmau5"}}}}}}});
+    };
+    const auto frame = [&](double seconds) { clock += seconds; state.transportFrame(clock); panel->follow().update(clock); };
+    Player player;
+    player.playing = false;
+    snapshot(player);
+    frame(0.016);
+    QCOMPARE(state.project().find("bpm")->asNumber(), 127.5);
+    // Map the track; the button takes the only player.
+    panel->mapButton()->click();
+    QCOMPARE(panel->triggers()->rowCount(), 1);
+    QCOMPARE(panel->triggers()->item(0, 0)->text(), QStringLiteral("Strobe — deadmau5"));
+    frame(0.016);
+    QCOMPARE(state.activeClip(layerId), std::string());
+    // It plays: the clip starts where the track is, and runs at its pitch.
+    player.playing = true;
+    player.pitch = 5;
+    snapshot(player);
+    frame(0.016);
+    frame(0.016);
+    frame(0.016);
+    QCOMPARE(state.activeClip(layerId), clipId);
+    const auto seconds = [&] { return state.clipPosition(layerId, clipId).value_or(-1) * 400; };
+    QVERIFY2(std::abs(seconds() - 40) < 0.2, qPrintable(QString::number(seconds())));
+    for (int i = 0; i < 50; ++i) frame(0.016);
+    QVERIFY2(std::abs(seconds() - 40 - 0.848 * 1.05) < 0.06, qPrintable(QString::number(seconds())));
+    // Paused: the picture stands where the track is.
+    player.playing = false;
+    player.position = 60;
+    snapshot(player);
+    for (int i = 0; i < 20; ++i) frame(0.016);
+    QVERIFY2(std::abs(seconds() - 60) < 0.05, qPrintable(QString::number(seconds())));
+    QCOMPARE(state.activeClip(layerId), clipId);
+    // Another track: the clip stops with the one it belongs to.
+    player.track = 78;
+    panel->applySnapshot(json::parse(R"({"running":true,"players":[{"number":2,"playing":true,"trackId":78,"track":{"title":"Other","artist":""}}]})"));
+    frame(0.016);
+    QCOMPARE(state.activeClip(layerId), std::string());
+    // With "on air" needed a playing track waits for its channel.
+    panel->onAirBox()->setChecked(true);
+    player = Player{};
+    snapshot(player);
+    frame(0.016);
+    QCOMPARE(state.activeClip(layerId), std::string());
+    player.onAir = true;
+    snapshot(player);
+    frame(0.016);
+    frame(0.016);
+    QCOMPARE(state.activeClip(layerId), clipId);
+    panel->onAirBox()->setChecked(false);
+    // The offset and the switches are edited in the table; the file keeps them.
+    panel->triggers()->item(0, 4)->setText(QStringLiteral("1.5"));
+    panel->triggers()->item(0, 3)->setCheckState(Qt::Unchecked);
+    ProjectState opened;
+    opened.load(state.serialized());
+    const json::Value* rules = opened.project().find("trackTriggers");
+    QVERIFY(rules && rules->isArray() && rules->asArray().size() == 1);
+    QCOMPARE(rules->asArray()[0].find("offset")->asNumber(), 1.5);
+    QVERIFY(!rules->asArray()[0].find("stopWithTrack")->asBool());
+    // Without tempo follow the composition keeps its own; removing the trigger lets go.
+    panel->tempoBox()->setChecked(false);
+    state.setCompositionValue("bpm", 100);
+    snapshot(player);
+    frame(0.016);
+    QCOMPARE(state.project().find("bpm")->asNumber(), 100.0);
+    panel->tempoBox()->setChecked(true);
+    panel->triggers()->setCurrentCell(0, 0);
+    panel->findChild<QPushButton*>(QStringLiteral("prolinkTriggerRemove"))->click();
+    QCOMPARE(panel->triggers()->rowCount(), 0);
+    QCOMPARE(state.activeClip(layerId), clipId);  // plays on, by itself
+    // The beat of the master sets the bar.
+    panel->follow().beat(json::parse(R"({"player":2,"beatInBar":3,"bpm":100,"master":true})"), clock);
+    state.transportFrame(clock);
+    QVERIFY2(std::abs(std::fmod(state.beat(), 4) - 2) < 0.3, qPrintable(QString::number(state.beat())));
+    panel->applySnapshot(json::parse(R"({"running":false})"));
+  }
+
+  // Shortcuts: a click chooses the target, every action runs, the options
+  // change how one works, presets keep them all (features.spec.js, features-2.spec.js).
+  void shortcutTargetsOptionsAndPresets() {
+    MainWindow window;
+    window.resize(1360, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    ShortcutsPanel* panel = window.shortcutsPanel();
+    ClipGrid* grid = window.clipGrid();
+    using Part = ClipGrid::Part;
+    const std::string layerId = grid->layerAt(0), other = grid->layerAt(1);
+    const auto key = [&](const char* code, bool down) { bool handled = false; for (const auto& action : state.handleKey(QLatin1String(code), false, false, false, down, false, &handled)) window.runAction(action.path, action.pressed); return handled; };
+    const auto learn = [&](QWidget* widget, const QPoint& at, const char* code) {
+      panel->source()->setCurrentIndex(panel->source()->findData(QStringLiteral("key")));
+      panel->assignButton()->setChecked(true);
+      QTest::mouseClick(widget, Qt::LeftButton, {}, at);
+      QVERIFY(panel->capturing());
+      QVERIFY(panel->capture(QLatin1String(code), false, false, false));
+    };
+    const auto target = [&](int row) { return str(state.project().find("shortcuts")->asArray()[static_cast<std::size_t>(row)].find("target")); };
+    // A clip in the bank: clicked while learning it is chosen, not played.
+    const std::string clipId = grid->clipAt(0, 2);
+    state.stopLayer(layerId);
+    learn(grid->viewport(), grid->slotRect(0, 2).center(), "KeyQ");
+    QCOMPARE(target(0), QStringLiteral("action/clip/%1/trigger").arg(QString::fromStdString(clipId)));
+    QCOMPARE(state.activeClip(layerId), std::string());
+    QVERIFY(key("KeyQ", true));
+    key("KeyQ", false);
+    QCOMPARE(state.activeClip(layerId), clipId);
+    QVERIFY(window.actionState("action/clip/" + clipId + "/trigger"));
+    // A piano clip plays while the key is down.
+    state.stopLayer(layerId);
+    state.setClipValue(layerId, clipId, "triggerStyle", "piano");
+    key("KeyQ", true);
+    state.transportFrame(window.now());
+    QCOMPARE(state.activeClip(layerId), clipId);
+    key("KeyQ", false);
+    state.transportFrame(window.now() + 0.1);
+    QCOMPARE(state.activeClip(layerId), std::string());
+    // A fader of the strip, then "the selected one" instead of this one.
+    learn(grid->viewport(), grid->partRect(0, Part::Opacity).center(), "KeyW");
+    QCOMPARE(target(1), QStringLiteral("layer/%1/opacity").arg(QString::fromStdString(layerId)));
+    QCOMPARE(state.layer(layerId)->find("opacity")->asNumber(), 1.0);
+    panel->table()->setCurrentCell(1, 0);
+    const auto box = [&](const char* name) { return panel->findChild<QComboBox*>(QLatin1String(name)); };
+    QVERIFY(!panel->options()->isHidden());
+    box("shortcutTargetMode")->setCurrentIndex(1);
+    box("shortcutOwnMode")->setCurrentIndex(box("shortcutOwnMode")->findData(QStringLiteral("toggle")));
+    panel->findChild<QDoubleSpinBox*>(QStringLiteral("shortcutMin"))->setValue(0.25);
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->layerNameRect(1).center());
+    key("KeyW", true);
+    QCOMPARE(state.layer(other)->find("opacity")->asNumber(), 0.25);
+    QCOMPARE(state.layer(layerId)->find("opacity")->asNumber(), 1.0);
+    // A parameter of an effect, by clicking its slider; the transport; a deck.
+    QVERIFY(window.inspector()->effects()->add(QStringLiteral("threshold")));
+    window.inspector()->showTab(Inspector::Layer);
+    auto* slider = window.inspector()->effects()->params()->findChild<QSlider*>(QStringLiteral("param:threshold"));
+    learn(slider, slider->rect().center(), "KeyE");
+    QCOMPARE(target(2), QStringLiteral("effect/%1/threshold").arg(QString::fromStdString(window.inspector()->effects()->selectedEffect())));
+    learn(window.transportBar()->pause(), window.transportBar()->pause()->rect().center(), "KeyR");
+    QCOMPARE(target(3), QStringLiteral("composition/paused"));
+    QVERIFY(!state.project().find("paused") || !state.project().find("paused")->asBool());
+    learn(window.deckBar(), window.deckBar()->tabRect(1).center(), "KeyT");
+    QVERIFY(target(4).startsWith(QStringLiteral("action/deck/")));
+    const std::string deck = state.selectedDeckId();
+    key("KeyT", true);
+    QVERIFY(state.selectedDeckId() != deck);
+    QVERIFY(window.actionState(target(4).toStdString()));
+    state.selectDeck(deck);
+    // The rest of the actions.
+    for (const char* path : {"action/composition/next-column", "action/composition/previous-column", "action/composition/tap", "action/composition/resync", "action/composition/fade-a", "action/composition/fade-b"})
+      QVERIFY2(panel->target()->findData(QLatin1String(path)) >= 0, path);
+    window.runAction("action/composition/clear", true);
+    window.runAction("action/composition/next-column", true);
+    QCOMPARE(grid->activeColumn(), 0);
+    window.runAction("action/composition/next-column", true);
+    QCOMPARE(grid->activeColumn(), 1);
+    window.runAction("action/composition/previous-column", true);
+    QCOMPARE(grid->activeColumn(), 0);
+    window.runAction("action/layer/" + layerId + "/next", true);
+    QCOMPARE(state.activeClip(layerId), grid->clipAt(0, 1));
+    window.runAction("action/layer/" + layerId + "/previous", true);
+    QCOMPARE(state.activeClip(layerId), grid->clipAt(0, 0));
+    // Presets, in every project.
+    const std::string before = json::serialize(*state.project().find("shortcuts"));
+    panel->askPresetName = [] { return QStringLiteral("Desk"); };
+    panel->findChild<QPushButton*>(QStringLiteral("shortcutPresetSave"))->click();
+    state.setShortcuts({});
+    panel->refresh();
+    QVERIFY(panel->options()->isHidden());
+    panel->presetBox()->setCurrentIndex(panel->presetBox()->findData(QStringLiteral("Desk")));
+    QCOMPARE(json::serialize(*state.project().find("shortcuts")), before);
+    panel->findChild<QPushButton*>(QStringLiteral("shortcutPresetDelete"))->click();
+    QVERIFY(panel->presets().isEmpty());
+  }
+
+  // DMX fixtures of the project, sent by the engine, and OSC feedback. Both
+  // go to this computer only.
+  void dmxAndOscOutput() {
+    QUdpSocket lights, desk;
+    QVERIFY(lights.bind(QHostAddress::LocalHost, 0) && desk.bind(QHostAddress::LocalHost, 0));
+    MainWindow window;
+    window.resize(1360, 900);
+    window.show();
+    ProjectState& state = window.state();
+    ControlOutputs* panel = window.controlOutputs();
+    QVERIFY(!panel->dmxBox()->isChecked() && !panel->oscEnabled());
+    QVERIFY(window.browser()->isAncestorOf(panel));
+    state.setCompositionSize(64, 32);
+    state.setCompositionValue("dmx", json::Object{{"host", "127.0.0.1"}, {"port", static_cast<int>(lights.localPort())}});
+    panel->refresh();
+    panel->addButton()->click();
+    const auto fixture = [&] { return state.project().find("dmx")->find("fixtures")->asArray()[0]; };
+    QCOMPARE(panel->fixtures()->count(), 1);
+    QCOMPARE(fixture().find("rect")->find("width")->asNumber(), 64.0);
+    const auto field = [&](const char* name) { return panel->findChild<QSpinBox*>(QStringLiteral("fixture:") + QLatin1String(name)); };
+    field("columns")->setValue(2);
+    field("startChannel")->setValue(4);
+    field("universe")->setValue(7);
+    panel->findChild<QComboBox*>(QStringLiteral("fixture:channels"))->setCurrentIndex(1);
+    QCOMPARE(fixture().find("columns")->asNumber(), 2.0);
+    QCOMPARE(str(fixture().find("channels")), QStringLiteral("grb"));
+    ProjectState opened;
+    opened.load(state.serialized());
+    QCOMPARE(json::serialize(*opened.project().find("dmx")), json::serialize(*state.project().find("dmx")));
+    // OSC: a shortcut's value goes back when it changes, and only then.
+    state.setShortcuts(json::Array{json::Object{{"id", "s1"}, {"source", "osc"}, {"target", "composition/masterOpacity"}, {"mode", "value"}, {"input", json::Object{{"address", "/fader/1"}}}, {"feedback", true}, {"enabled", true}}});
+    panel->oscPort()->setValue(desk.localPort());
+    panel->oscBox()->setChecked(true);
+    const auto heard = [&] { QByteArray out; while (desk.hasPendingDatagrams()) { out.resize(static_cast<qsizetype>(desk.pendingDatagramSize())); desk.readDatagram(out.data(), out.size()); } return out; };
+    QByteArray packet;
+    QTRY_VERIFY_WITH_TIMEOUT(desk.hasPendingDatagrams(), 3000);
+    packet = heard();
+    json::Value message = logic::parseOSC(reinterpret_cast<const std::uint8_t*>(packet.constData()), static_cast<std::size_t>(packet.size()));
+    QCOMPARE(str(message.asArray()[0].find("address")), QStringLiteral("/fader/1"));
+    QCOMPARE(message.asArray()[0].find("args")->asArray()[0].asNumber(), 1.0);
+    QTest::qWait(200);
+    QVERIFY(heard().isEmpty());
+    state.setCompositionValue("masterOpacity", 0.5);
+    QTRY_VERIFY_WITH_TIMEOUT(desk.hasPendingDatagrams(), 3000);
+    packet = heard();
+    message = logic::parseOSC(reinterpret_cast<const std::uint8_t*>(packet.constData()), static_cast<std::size_t>(packet.size()));
+    QCOMPARE(message.asArray()[0].find("args")->asArray()[0].asNumber(), 0.5);
+    if (const QString shots = qEnvironmentVariable("PRISM_UI_SHOTS"); !shots.isEmpty()) {
+      window.browser()->showTab(BrowserPanel::Control);
+      QTest::qWait(50);
+      auto* controls = window.browser()->findChild<QScrollArea*>(QStringLiteral("controls"))->widget();
+      window.shortcutsPanel()->refresh();
+      window.shortcutsPanel()->table()->setCurrentCell(0, 0);
+      QTest::qWait(50);
+      controls->grab().save(QDir(shots).filePath(QStringLiteral("controls.png")));
+    }
+    panel->oscBox()->setChecked(false);
+    // DMX without an engine explains; with one it arrives.
+    panel->dmxBox()->setChecked(true);
+    QVERIFY(!panel->dmxActive() && !panel->dmxBox()->isChecked());
+    const QString binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    if (binary.isEmpty()) return;
+    const std::string layerId = window.clipGrid()->layerAt(0);
+    for (const json::Value* layer : state.layersTopDown()) state.stopLayer(str(layer->find("id")).toStdString());
+    QString error;
+    const std::string solid = state.placeSource(layerId, 0, "solid", &error);
+    QVERIFY2(!solid.empty(), qPrintable(error));
+    state.setClipValue(layerId, solid, "color", "#ff8000");
+    state.setLayerValue(layerId, "blend", "normal");
+    state.setCompositionValue("masterOpacity", 1);
+    EngineConnection::Options options;
+    options.binary = binary;
+    options.adapter = qEnvironmentVariable("PRISM_ENGINE_ADAPTER", QStringLiteral("software"));
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    state.trigger(layerId, solid, window.now());
+    panel->dmxBox()->setChecked(true);
+    QVERIFY(panel->dmxActive());
+    // Art-Net: universe at 14, data at 18; GRB twice from channel 4.
+    QByteArray art;
+    const auto orange = [&] {
+      while (lights.hasPendingDatagrams()) { art.resize(static_cast<qsizetype>(lights.pendingDatagramSize())); lights.readDatagram(art.data(), art.size()); }
+      const auto at = [&](int i) { return static_cast<int>(static_cast<std::uint8_t>(art[18 + 3 + i])); };
+      return art.size() >= 18 + 9 && art.startsWith("Art-Net") && art[14] == 7 && std::abs(at(0) - 128) < 4 && at(1) > 250 && at(2) < 4 && at(4) > 250;
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(orange(), art.toHex(' ').constData(), 20000);
+    panel->dmxBox()->setChecked(false);
+    QTest::qWait(300);
+    while (lights.hasPendingDatagrams()) { art.resize(static_cast<qsizetype>(lights.pendingDatagramSize())); lights.readDatagram(art.data(), art.size()); }
+    QTest::qWait(1300);  // longer than its keep-alive
+    QVERIFY(!lights.hasPendingDatagrams());
+  }
+
+  // The sound output is chosen in Preferences; one that is unplugged is kept.
+  void outputDevicePreference() {
+    Preferences preferences;
+    QCOMPARE(preferences.outputDevice, QStringLiteral("default"));
+    const json::Value outputs = json::Array{json::Object{{"id", "out-1"}, {"name", "Desk"}}};
+    PreferencesDialog dialog(preferences, nullptr, {}, outputs);
+    auto* box = dialog.findChild<QComboBox*>(QStringLiteral("outputDevice"));
+    QVERIFY(box && box->count() == 2);
+    box->setCurrentIndex(box->findText(QStringLiteral("Desk")));
+    QCOMPARE(dialog.result().outputDevice, QStringLiteral("out-1"));
+    PreferencesDialog later(dialog.result());
+    QCOMPARE(later.result().outputDevice, QStringLiteral("out-1"));
+  }
+
   // The slot menu puts generator sources into slots and removes clips, as patches.
   void slotMenuPlacesSourcesAndRemovesClips() {
     MainWindow window;
@@ -569,7 +1620,7 @@ class UiTests : public QObject {
       QVERIFY(!menu->findChild<QAction*>(QStringLiteral("removeClip"))->isEnabled());
       menu->findChild<QAction*>(QStringLiteral("addSource"))->trigger();
     }
-    QCOMPARE(grid->item(cells.row, cells.emptyColumn)->text(), QStringLiteral("Solid Color"));
+    QCOMPARE(grid->clipName(cells.row, cells.emptyColumn), QStringLiteral("Solid Color"));
     const std::string clipId = grid->clipAt(cells.row, cells.emptyColumn);
     QVERIFY(!clipId.empty());
     auto ops = window.state().takeOps();
@@ -588,7 +1639,7 @@ class UiTests : public QObject {
     }
     window.state().transportFrame(2.0);
     QCOMPARE(window.state().activeClip(layerId), std::string());
-    QCOMPARE(grid->item(cells.row, cells.emptyColumn)->text(), QString());
+    QCOMPARE(grid->clipName(cells.row, cells.emptyColumn), QString());
     ops = window.state().takeOps();
     QVERIFY(ops.back().find("value")->isNull());
     // An unknown source is refused.
@@ -610,7 +1661,7 @@ class UiTests : public QObject {
     QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, cellCenter(grid, cells.row, cells.clipColumn));
     QCOMPARE(window.state().selectedClipId, clipId);
     QVERIFY(!inspector->clipSection()->isHidden());
-    QCOMPARE(inspector->clipName()->text(), grid->item(cells.row, cells.clipColumn)->text());
+    QCOMPARE(inspector->clipName()->text(), grid->clipName(cells.row, cells.clipColumn));
     const QString clipPath = QString::fromStdString(window.state().clipPath(layerId, clipId));
     window.state().takeOps();
     // A clip effect goes under the clip, not the layer.
@@ -627,7 +1678,7 @@ class UiTests : public QObject {
     QMetaObject::invokeMethod(inspector->clipName(), "editingFinished");
     ops = window.state().takeOps();
     QCOMPARE(str(ops.back().find("path")), clipPath + QStringLiteral("/name"));
-    QCOMPARE(grid->item(cells.row, cells.clipColumn)->text(), QStringLiteral("Big bars"));
+    QCOMPARE(grid->clipName(cells.row, cells.clipColumn), QStringLiteral("Big bars"));
     // An empty slot clears the selection; another deck too.
     QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, cellCenter(grid, cells.row, cells.emptyColumn));
     QVERIFY(window.state().selectedClipId.empty());
@@ -760,7 +1811,7 @@ class UiTests : public QObject {
     window.show();
     Inspector* inspector = window.inspector();
     ProjectState& state = window.state();
-    QTest::mouseClick(window.clipGrid()->verticalHeader()->viewport(), Qt::LeftButton, {}, QPoint(10, window.clipGrid()->verticalHeader()->sectionViewportPosition(0) + 10));
+    QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->layerNameRect(0).center());
     const std::string layerId = state.selectedLayerId.toStdString(), layer = ProjectState::layerPath(layerId);
     const auto last = [&] { const auto ops = state.takeOps(); return ops.empty() ? json::Value() : ops.back(); };
     state.takeOps();
@@ -778,7 +1829,7 @@ class UiTests : public QObject {
     const std::string other = window.clipGrid()->layerAt(0) == layerId ? window.clipGrid()->layerAt(1) : window.clipGrid()->layerAt(0);
     const auto select = [&](const std::string& id) {
       const int row = window.clipGrid()->layerAt(0) == id ? 0 : 1;
-      QTest::mouseClick(window.clipGrid()->verticalHeader()->viewport(), Qt::LeftButton, {}, QPoint(10, window.clipGrid()->verticalHeader()->sectionViewportPosition(row) + 10));
+      QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->layerNameRect(row).center());
     };
     select(other);
     QCOMPARE(inspector->layerAudio()->volume()->value(), 1000);
@@ -990,6 +2041,24 @@ class UiTests : public QObject {
       QTest::qWait(50);
     }
     QVERIFY2(std::abs(duration() - 3) < 0.01, qPrintable(QString::number(duration())));
+    QTRY_COMPARE_WITH_TIMEOUT(window.clipGrid()->waveform(QString::fromStdString(clipId)).size(), 256, 10000);
+    {
+      // The same sound paired with a generator: its length, its waveform, and off again.
+      const std::string first = window.clipGrid()->clipAt(0, 0);
+      const auto own = [&] { return state.clip(layerId, first); };
+      const double length = own()->find("duration")->asNumber();
+      QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->partRect(0, ClipGrid::Part::SlotName, 0).center());
+      window.chooseFiles = [&](const QString&, const QString&, bool) { return QStringList{file}; };
+      window.inspector()->clipProperties()->findChild<QPushButton*>(QStringLiteral("pairSound"))->click();
+      QTRY_VERIFY_WITH_TIMEOUT(own()->find("audio")->isObject(), 10000);
+      QVERIFY(std::abs(own()->find("duration")->asNumber() - 3) < 0.01 && own()->find("useAudio")->asBool());
+      QCOMPARE(window.inspector()->clipProperties()->findChild<QLabel*>(QStringLiteral("pairedSound"))->text(), QStringLiteral("hum.wav"));
+      QTRY_COMPARE_WITH_TIMEOUT(window.clipGrid()->waveform(QString::fromStdString(first)).size(), 256, 10000);
+      window.inspector()->clipProperties()->findChild<QPushButton*>(QStringLiteral("unpairSound"))->click();
+      QVERIFY(own()->find("audio")->isNull() && !own()->find("useAudio")->asBool());
+      QCOMPARE(own()->find("duration")->asNumber(), length);
+    }
+    QVERIFY(static_cast<unsigned char>(window.clipGrid()->waveform(QString::fromStdString(clipId))[100]) > 240);
     QString audio;
     window.engine().requestSync(protocol::Command::AudioConfig, json::Object{{"outputDevice", "default"}}, &audio);
     if (!audio.isEmpty()) QSKIP(qPrintable(QStringLiteral("no audio output here: ") + audio));
@@ -1147,11 +2216,11 @@ class UiTests : public QObject {
     // A label colour tints the clip in the bank.
     const std::string layerId = state.selectedLayerId.toStdString();
     const std::string clipId = state.clipAt(*state.layer(layerId), 3)->find("id")->asString();
-    const QColor plain = window.clipGrid()->item(0, 3)->background().color();
+    const QColor plain = window.clipGrid()->slotColor(0, 3);
     state.setClipValue(layerId, clipId, "labelColor", "#ff0000");
-    QVERIFY(window.clipGrid()->item(0, 3)->background().color().red() > plain.red() + 60);
+    QVERIFY(window.clipGrid()->slotColor(0, 3).red() > plain.red() + 60);
     state.setClipValue(layerId, clipId, "labelColor", json::Value());
-    QCOMPARE(window.clipGrid()->item(0, 3)->background().color(), plain);
+    QCOMPARE(window.clipGrid()->slotColor(0, 3), plain);
 
     // SMPTE: the offset is written as timecode; a playing clip goes where the code is.
     state.selectedClipId = clipId;
@@ -1366,6 +2435,11 @@ class UiTests : public QObject {
     QTRY_COMPARE_WITH_TIMEOUT(snapshots.count(), 1, 10000);
     const QImage still(snapshots.first().first().toString());
     QCOMPARE(still.width(), static_cast<int>(window.state().project().find("width")->asNumber()));
+    // It is a clip of the bottom layer now.
+    const json::Value* bottomLayer = window.state().layersTopDown().back();
+    const int taken = window.state().firstEmptySlot(str(bottomLayer->find("id")).toStdString()) - 1;
+    QVERIFY(taken >= 0);
+    QCOMPARE(str(window.state().clipAt(*bottomLayer, taken)->find("path")), snapshots.first().first().toString());
     const std::string shownLayer = window.state().selectedLayerId.toStdString();
     window.saveClipSnapshot(QString::fromStdString(window.state().clipAt(*window.state().layer(shownLayer), 1)->find("id")->asString()));
     QTRY_COMPARE_WITH_TIMEOUT(snapshots.count(), 2, 15000);
@@ -1517,7 +2591,7 @@ class UiTests : public QObject {
     state.takeOps();
     value(layer, "value:transition")->setValue(2);
     QCOMPARE(lastOp(layerPath + "/transition").asNumber(), 2.0);
-    QVERIFY(pick(layer, "param:transitionMode", QStringLiteral("Wipe right")));
+    QVERIFY(pick(layer, "param:transitionMode", QStringLiteral("Wipe Right")));
     QCOMPARE(lastOp(layerPath + "/transitionMode").asString(), std::string("wipe-right"));
     QVERIFY(pick(layer, "param:maskMode", QStringLiteral("Brightness")));
     QCOMPARE(lastOp(layerPath + "/maskMode").asString(), std::string("luma"));
@@ -1547,7 +2621,7 @@ class UiTests : public QObject {
     QCOMPARE(value(layer, "value:rotation")->value(), 90.0);
     value(layer, "value:rotation")->setValue(0);
     QCOMPARE(dial->value(), 500);
-    QVERIFY(pick(layer, "dialTarget:3", QStringLiteral("Nothing")));
+    QVERIFY(pick(layer, "dialTarget:3", QStringLiteral("Assign…")));
     QVERIFY(!dial->isEnabled());
 
     // Clip: playing it moves the playhead; pausing, seeking, cues.
@@ -1835,12 +2909,12 @@ class UiTests : public QObject {
     run(0, "groupCreate");
     const std::string group = window.state().groupOf(top);
     QVERIFY(!group.empty());
-    QCOMPARE(grid->verticalHeaderItem(0)->text(), QStringLiteral("Group 1 › ") + topName);
+    QCOMPARE(grid->layerName(0), topName);
     { std::unique_ptr<QMenu> menu(grid->layerMenu(0)); QVERIFY(!menu->findChild<QAction*>(QStringLiteral("groupJoin"))->isEnabled()); }
     run(1, "groupJoin");  // the group of the row above
     QCOMPARE(window.state().groupOf(second), group);
     // The Group section of a grouped layer.
-    QTest::mouseClick(grid->verticalHeader()->viewport(), Qt::LeftButton, {}, QPoint(10, grid->verticalHeader()->sectionViewportPosition(rowOf(second)) + 10));
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->layerNameRect(rowOf(second)).center());
     QVERIFY(!inspector->groupSection()->isHidden());
     window.state().takeOps();
     inspector->groupOpacity()->setValue(500);
@@ -1858,7 +2932,7 @@ class UiTests : public QObject {
     run(rowOf(top), "groupDissolve");
     QVERIFY(window.state().groupOf(top).empty());
     QVERIFY(!window.state().group(group));
-    QCOMPARE(grid->verticalHeaderItem(rowOf(top))->text(), topName);
+    QCOMPARE(grid->layerName(rowOf(top)), topName);
   }
 
   // The stage tools: rotating and scaling, snapping, several items in one
@@ -1917,7 +2991,7 @@ class UiTests : public QObject {
     QCOMPARE(editor->selection().kind, QStringLiteral("slice"));
 
     // Snapping: near the left edge it lands on it; with Ctrl it does not.
-    drag({900, 500}, {210, 500});
+    drag({900, 500}, {206, 500});
     QCOMPARE(n(input(0)->find("rect"), "x"), 0.0);
     QVERIFY(std::abs(n(input(0)->find("rect"), "y") - 400) < 4);
     drag({200, 500}, {212, 500}, Qt::ControlModifier);
@@ -2335,9 +3409,36 @@ class UiTests : public QObject {
     const QString path = dir.filePath(QStringLiteral("show.prismvj"));
     QVERIFY2(window.saveProject(path, &error), qPrintable(error));
     window.newProject();
-    QVERIFY(window.clipGrid()->verticalHeaderItem(0)->text() != QStringLiteral("Saved layer"));
+    QVERIFY(window.clipGrid()->layerName(0) != QStringLiteral("Saved layer"));
     QVERIFY2(window.openProject(path, &error), qPrintable(error));
-    QCOMPARE(window.clipGrid()->verticalHeaderItem(0)->text(), QStringLiteral("Saved layer"));
+    QCOMPARE(window.clipGrid()->layerName(0), QStringLiteral("Saved layer"));
+    // The output setup, the DMX fixtures and the track triggers stay through
+    // saving and opening, undo, and edits that rebuild the project.
+    ProjectState& state = window.state();
+    OutputEditor* editor = window.outputEditor();
+    window.showOutputEditor();
+    json::Value setup = editor->config();
+    (*json::mutableObject((*json::mutableArray(*const_cast<json::Value*>(setup.find("screens"))))[0]))["name"] = "Left wall";
+    state.setCompositionValue("advancedOutput", setup);
+    state.setCompositionValue("dmx", json::parse(R"({"host":"127.0.0.1","lumiverses":[{"id":"L","universe":3}],"fixtures":[{"id":"bar","name":"Bar","lumiverseId":"L"}]})"));
+    state.setCompositionValue("trackTriggers", json::Array{json::Object{{"id", "t"}, {"title", "Strobe"}, {"clipId", window.clipGrid()->clipAt(0, 0)}}});
+    state.commitHistory();
+    const auto kept = [](const ProjectState& project) {
+      const json::Value &all = project.project(), *outputs = all.find("advancedOutput"), *dmx = all.find("dmx"), *triggers = all.find("trackTriggers");
+      return outputs && str(outputs->find("screens")->asArray()[0].find("name")) == QLatin1String("Left wall") && dmx && dmx->find("fixtures")->asArray().size() == 1 &&
+             triggers && triggers->asArray().size() == 1 && str(triggers->asArray()[0].find("title")) == QLatin1String("Strobe");
+    };
+    QVERIFY(kept(state));
+    QVERIFY(state.addLayer(0).isEmpty());
+    QVERIFY(kept(state));
+    QVERIFY(state.serialized().find("advancedOutput"));  // what the engine is sent
+    state.undo();
+    QVERIFY(kept(state));
+    QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+    window.newProject();
+    QVERIFY(!kept(window.state()));
+    QVERIFY2(window.openProject(path, &error), qPrintable(error));
+    QVERIFY(kept(window.state()));
     QFile broken(dir.filePath(QStringLiteral("broken.prismvj")));
     QVERIFY(broken.open(QIODevice::WriteOnly));
     broken.write("{ not json");
@@ -2554,10 +3655,44 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage) + IMG_NORM_PIXEL(logo, v
       return sum;
     };
     QVERIFY2(brightness(frame) > 0, "the default project plays generator clips");
+    // The clip bank fills with pictures; the selected clip shows in the preview monitor.
+    const QString first = QString::fromStdString(window.clipGrid()->clipAt(0, 0)), second = QString::fromStdString(window.clipGrid()->clipAt(0, 1));
+    QTRY_VERIFY_WITH_TIMEOUT(window.clipGrid()->hasThumbnail(first) && window.clipGrid()->hasThumbnail(second), 30000);
+    QCOMPARE(window.clipGrid()->thumbnail(first).size(), QSize(171, 96));
+    QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->partRect(0, ClipGrid::Part::SlotName, 1).center());
+    QTRY_VERIFY_WITH_TIMEOUT(!window.monitors()->preview()->picture().isNull(), 10000);
+    // An effect clicked in the browser shows over the composition, without being added.
+    {
+      const std::string project = json::serialize(window.state().serialized());
+      QTreeWidget* tree = window.browser()->videoEffects()->tree();
+      emit tree->itemClicked(tree->findItems(QStringLiteral("Black & White"), Qt::MatchExactly).first(), 0);
+      QVERIFY(window.monitors()->preview()->picture().isNull());
+      QTRY_VERIFY_WITH_TIMEOUT(!window.monitors()->preview()->picture().isNull(), 10000);
+      QCOMPARE(json::serialize(window.state().serialized()), project);
+      // No colour left of the blue plasma, once the shader is compiled.
+      const auto grey = [&] {
+        const QImage shown = window.monitors()->preview()->picture();
+        int found = 0, all = 0;
+        for (int y = 0; y < shown.height(); y += 8) for (int x = 0; x < shown.width(); x += 8) { const QRgb p = shown.pixel(x, y); ++all; found += std::abs(qRed(p) - qGreen(p)) < 24 && std::abs(qGreen(p) - qBlue(p)) < 24; }
+        return found > all * 0.95;
+      };
+      QTRY_VERIFY_WITH_TIMEOUT(grey(), 20000);
+      QTest::mouseClick(window.clipGrid()->viewport(), Qt::LeftButton, {}, window.clipGrid()->partRect(0, ClipGrid::Part::SlotName, 1).center());
+    }
     // PRISM_UI_SCREENSHOT=<file.png>: a picture of the shell with live output, for review.
     if (const QString shot = qEnvironmentVariable("PRISM_UI_SCREENSHOT"); !shot.isEmpty()) {
-      QTest::qWait(500);
+      const QSize size = QSize(qEnvironmentVariable("PRISM_UI_SCREENSHOT_SIZE", QStringLiteral("1360x900")).section(QLatin1Char('x'), 0, 0).toInt(), qEnvironmentVariable("PRISM_UI_SCREENSHOT_SIZE", QStringLiteral("1360x900")).section(QLatin1Char('x'), 1, 1).toInt());
+      window.resize(size);
+      QTest::qWait(8000);  // every thumbnail
       QVERIFY(window.grab().save(shot));
+      window.inspector()->showTab(Inspector::Composition);
+      window.inspector()->compositionProperties()->setSectionOpen("dashboard", true);
+      window.inspector()->clipProperties()->setSectionOpen("dashboard", true);
+      QVERIFY(window.inspector()->clipEffects()->add(QStringLiteral("threshold")));
+      window.browser()->showTab(BrowserPanel::Control);
+      QTest::qWait(300);
+      QVERIFY(window.grab().save(QString(shot).replace(QStringLiteral(".png"), QStringLiteral("-layer.png"))));
+      window.inspector()->showTab(Inspector::Composition);
     }
     // Every layer at opacity 0: the output goes black once the engine has the new project.
     for (const json::Value* layer : window.state().layersTopDown()) window.state().setLayerValue(str(layer->find("id")).toStdString(), "opacity", 0.0);
