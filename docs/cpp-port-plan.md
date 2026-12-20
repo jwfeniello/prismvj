@@ -369,20 +369,22 @@ Measure everything in stage 0, then again at the end of stages 1, 2 and 3, on th
 
 ### Measured at the end of stage 3
 
-On the reference machine (32-thread CPU, RTX 2060 SUPER, Windows 10), 2026-12-19 and 20, with the Qt UI. `ui/README.md` says how to repeat it. The soak ran for two hours with a hidden output window, a clip change every 10 seconds, a deck change every 75, and a recording every 5 minutes. Its frame times are from 1,200 samples a minute.
+On the reference machine (32-thread CPU, RTX 2060 SUPER, Windows 10), 2026-12-19 and 20, with the Qt UI. `ui/README.md` says how to repeat it. The soak below ran for two and a half hours with a hidden output window, a clip change every 10 seconds, a deck change every 75, and a recording every 5 minutes. Its frame times are from 1,200 samples a minute.
 
 | Metric | Measured | Target | |
 | --- | --- | --- | --- |
-| Engine GPU time at the reference workload | Median 2.7 ms. p99 was 5.8 ms in a typical minute and at most 7.0 ms in all 117 minutes | p99 below 8 ms | Met. 63 of 140,540 samples took 8 ms or more, the longest 12 ms |
-| Missed frames over two hours | 1 of about 432,000, by the engine's own clock (frames that started late), not by the display's | 0 | Missed by one frame; see below |
+| Engine GPU time at the reference workload | Median 2.6 ms. p99 was 5.7 ms in a typical minute and at most 6.5 ms in all 146 minutes | p99 below 8 ms | Met. 7 of 175,779 samples took 8 ms or more, the longest 9.4 ms |
+| Missed frames over two hours | 0 of about 540,000 in this run, by the engine's own clock (frames that started late), not by the display's. Two other runs of the same build had 1 each | 0 | Met in this run, not in every run; see below |
 | MIDI note to the first frame drawn with its clip | Median 14 to 15 ms, 99% within 29 ms (two runs of 120 notes, `latency` in `ui/tests`) | 33 ms | Met |
 | Composition to Spout | Sent as a texture in 0.2 ms | Under one frame, GPU copy only | Met |
 | HAP decode, 1080p Hap Q | Median 1.8 ms, 99% 2.8 ms, one core | Under 3 ms | Met |
 | Audio output latency | 23 ms as the device reports it | 20 ms | Missed by 3 ms |
 | Startup to the third frame in the window | 2.2 to 2.4 s; the engine alone answers after 0.25 s | No slower than before | Not compared with Electron |
-| Memory and handles over the soak | Engine memory 2,016 MB after half an hour, 2,036 MB at the end, never over 2,059 MB. Handles between 5,004 and 5,024, 5,010 at the end | Flat after warm-up | Met |
+| Memory and handles over the soak | Engine memory 1,978 MB after half an hour, 2,051 MB at the end, never over 2,066 MB. After half an hour, handles stayed between 5,004 and 5,012 | Flat after warm-up | Met |
 
-The missed frame: the engine was idle, and Windows woke its render thread 13.5 ms late, 94 minutes into the run. The run before it had one as well, also after about 94 minutes (16.8 ms late). Multimedia scheduling for that thread, added between the two, did not prevent it, and the cause is not known. Earlier runs failed for causes that are fixed: output windows waited for a desktop that another program kept busy (15 late frames), and the end of a frame was not handed to the GPU while no output was open (p99 up to 17.6 ms). When another program holds the GPU for longer, a window still skips a picture, and it counts as missed.
+Rare missed frames: about every 2 hours 37 minutes (2:36 to 2:40 between the last five) this PC stalls for a moment, and the engine's timer can return 11 to 20 ms late while the engine is idle. Of the last five stalls, four cost the engine one frame: three with the build measured here or the one before it, one with a copy that records what each processor core does. That copy showed five cores in driver-level work (deferred procedure calls and interrupts) during the gap, where there is normally none. In the fifth stall a separate program's timer was 17 ms late and the engine, running beside it, missed nothing. So the stall is the PC's, not the engine's. Its source is not known: Windows logs nothing at those moments, and finding the driver needs a kernel trace with administrator rights. Scheduling the render thread as a multimedia thread does not prevent it.
+
+Earlier runs failed for causes that are fixed: output windows waited for a desktop that another program kept busy (15 late frames), and the end of a frame was not handed to the GPU while no output was open (p99 up to 17.6 ms). When another program holds the GPU for longer, a window still skips a picture, and it counts as missed.
 
 Not measured: light from a real display (a photodiode), A/V skew through a loopback cable, the Link phase error against a second peer (the tests never join a session on the network), and the NDI path with the real runtime.
 
