@@ -156,7 +156,7 @@ test('a waveform shows where a file is loud', { skip, timeout: 60000 }, async t 
   await promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=32x32:d=0.2:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', silent]);
   host = new EngineHost({ binary, testMode: true });
   const hello = await host.start();
-  if (hello.backend === 'none' || !decodesSound(hello)) return t.skip('this engine does not decode sound');
+  if (hello.backend === 'none' || !await decodesSound(host)) return t.skip('this engine does not decode sound');
   const ask = async file => { for (;;) { const reply = await host.request('audio.waveform', { path: file }); if (!reply.pending) return [...Buffer.from(reply.peaks, 'base64')]; await new Promise(resolve => setTimeout(resolve, 20)); } };
   const peaks = await ask(wav);
   assert.equal(peaks.length, 256);
