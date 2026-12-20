@@ -152,6 +152,8 @@ class Engine {
   double wokenLate_ = 0, lastWaited_ = 0, lastDrawn_ = 0, lastSent_ = 0, lateLogged_ = 0, heldLogged_ = 0;
   double longestStep_ = 0;  // of sending it
   const char* longestName_ = "nothing";
+  std::atomic<int> command_{0};  // the one being answered, for the log; 0 is none
+  int waitedFor_ = 0;            // the one the last frame waited for
   std::string gpuError_;  // why there is no device, if there is none
   json::Value voices_;     // the latest transport.frame voices
   json::Value params_;     // and its animated parameter values
@@ -229,7 +231,14 @@ class Engine {
   // Unlocks while the picture is on its way (pixelsOf).
   json::Value smallPicture(const gpu::Texture& picture, const json::Value& body, std::unique_lock<platform::FairMutex>& lock);
   // readPixels of a whole texture for a command: the frames go on meanwhile.
-  std::vector<std::uint8_t> pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock);
+  std::vector<std::uint8_t> pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock, std::shared_ptr<gpu::Readback> readback = nullptr);
+  // What smallPicture draws into and reads back from, by size: the preview
+  // monitor asks many times a second, and creating textures can stop the driver.
+  struct Small {
+    std::unique_ptr<gpu::Texture> texture;
+    std::shared_ptr<gpu::Readback> readback;
+  };
+  std::map<std::pair<std::uint32_t, std::uint32_t>, Small> smalls_;
   // record.start / record.stop.
   json::Value recordStart(const json::Value& body);
   json::Value recordStop();

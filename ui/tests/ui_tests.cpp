@@ -420,6 +420,8 @@ class UiTests : public QObject {
     const double minutes = qEnvironmentVariable("PRISM_UI_SOAK_MINUTES").toDouble();
     // Seconds from one recording to the next; 20 puts sixty starts into twenty minutes.
     const int recordEvery = qEnvironmentVariableIsSet("PRISM_UI_SOAK_RECORD_EVERY") ? std::max(20, qEnvironmentVariableIntValue("PRISM_UI_SOAK_RECORD_EVERY")) : 300;
+    // PRISM_UI_SOAK_PACE=5: five of its seconds in one, to find what happens rarely.
+    const int pace = std::clamp(qEnvironmentVariableIntValue("PRISM_UI_SOAK_PACE"), 1, 10);
     if (minutes <= 0) QSKIP("PRISM_UI_SOAK_MINUTES is not set");
     const QStringList movies = QDir(qEnvironmentVariable("PRISM_UI_SOAK_MEDIA")).entryList({QStringLiteral("*.mp4"), QStringLiteral("*.mov")}, QDir::Files);
     QVERIFY(movies.size() >= 3);
@@ -500,7 +502,7 @@ class UiTests : public QObject {
     QSignalSpy events(&window.engine(), &EngineConnection::event);
     const auto percentile = [](std::vector<double> values, double at) { if (values.empty()) return 0.0; std::sort(values.begin(), values.end()); return values[std::min(values.size() - 1, static_cast<std::size_t>(at * static_cast<double>(values.size())))]; };
     while (clock.elapsed() < minutes * 60000) {
-      for (int i = 0; i < 20; ++i) {
+      for (int i = 0; i < 20 / pace; ++i) {
         QTest::qWait(50);
         if (const auto now = status.read()) { cpu.push_back(now->cpuMs); gpu.push_back(now->gpuMs); fps += now->fps; ++samples; if (!missedBefore && !second) missedBefore = now->missed; }
       }

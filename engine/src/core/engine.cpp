@@ -438,6 +438,16 @@ Engine::Engine(Options options) : options_(std::move(options)) {
     return json::Value(json::Object{});
   };
 #endif
+  // Which command is being answered, for the log of late frames.
+  for (auto& [type, handler] : handlers_)
+    handler = [this, type = static_cast<int>(type), answer = std::move(handler)](const json::Value& body) {
+      struct Mark {
+        std::atomic<int>& command;
+        ~Mark() { command = 0; }
+      } mark{command_};
+      command_ = type;
+      return answer(body);
+    };
 }
 
 Engine::~Engine() {
@@ -469,6 +479,7 @@ ipc::EngineInfo Engine::info(const std::string& version) const {
 
 std::uint64_t Engine::renderFrame(double now) {
   const double asked = platform::now();
+  const int answering = command_;
   std::lock_guard lock(mutex_);
   const double started = platform::now();
 #ifdef PRISM_HAS_GPU
@@ -493,14 +504,15 @@ std::uint64_t Engine::renderFrame(double now) {
       if (frame_ > 60 && now > lateLogged_ + 1) {
         lateLogged_ = now;
         if (behind_) std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: the GPU was behind\n", static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000);
-        else std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
-                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
+        else std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for command %d, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
+                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, waitedFor_, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
       }
     }
   }
   lastFrameTime_ = now;
   behind_ = false;
   lastWaited_ = started - asked;
+  waitedFor_ = answering;
   longestStep_ = 0;
   longestName_ = "nothing";
   double drawn = started;
@@ -1224,17 +1236,17 @@ json::Value Engine::audioWaveform(const json::Value& body) {
   }
 }
 
-std::vector<std::uint8_t> Engine::pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock) {
+std::vector<std::uint8_t> Engine::pixelsOf(const gpu::Texture& picture, std::unique_lock<platform::FairMutex>& lock, std::shared_ptr<gpu::Readback> readback) {
   if (options_.testMode) return device_->readPixels(picture, 0, 0, picture.width(), picture.height());
   // Waiting for the GPU with the lock held stopped the frames for 7-15 ms.
-  gpu::Readback readback(*device_, 1);
-  readback.push(picture, 0);
+  if (!readback) readback = std::make_shared<gpu::Readback>(*device_, 1);
+  if (!readback->push(picture, 0)) throw ipc::CommandError("The picture before this one is still on its way.");
   for (const double deadline = platform::now() + 2; platform::now() < deadline;) {
     lock.unlock();
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     lock.lock();
     if (!device_ || lost_) break;
-    if (auto ready = readback.pop()) return std::move(ready->pixels);
+    if (auto ready = readback->pop()) return std::move(ready->pixels);
   }
   throw ipc::CommandError("The picture did not come back from the GPU.");
 }
@@ -1244,10 +1256,17 @@ json::Value Engine::smallPicture(const gpu::Texture& picture, const json::Value&
   const auto size = [&](const char* key, double fallback) { const json::Value* v = body.find(key); return v && v->isNumber() ? std::clamp(v->asNumber(), 16.0, 1920.0) : fallback; };
   const double scale = std::min({1.0, size("width", 640) / picture.width(), size("height", 360) / picture.height()});
   const auto width = static_cast<std::uint32_t>(std::max(1.0, std::round(picture.width() * scale))), height = static_cast<std::uint32_t>(std::max(1.0, std::round(picture.height() * scale)));
-  auto small = device_->createTexture(width, height);
-  device_->draw(program(catalog_->vertexShader(), catalog_->pass("copy"), gpu::Filter::Linear), *small, {{"uOpacity", {1}}, {"uOpaque", {1}}}, {{"uImage", &picture}});
-  std::vector<std::uint8_t> pixels = pixelsOf(*small, lock);
-  small.reset();
+  if (smalls_.size() > 8) smalls_.clear();  // the panels were resized
+  Small& small = smalls_[{width, height}];
+  if (!small.texture) small = {device_->createTexture(width, height), std::make_shared<gpu::Readback>(*device_, 1)};
+  device_->draw(program(catalog_->vertexShader(), catalog_->pass("copy"), gpu::Filter::Linear), *small.texture, {{"uOpacity", {1}}, {"uOpaque", {1}}}, {{"uImage", &picture}});
+  std::vector<std::uint8_t> pixels;
+  try {
+    pixels = pixelsOf(*small.texture, lock, small.readback);
+  } catch (const ipc::CommandError&) {
+    smalls_.erase({width, height});  // with the picture that may still come
+    throw;
+  }
   lock.unlock();
   // Top row first.
   const std::size_t stride = static_cast<std::size_t>(width) * 4;
@@ -1685,6 +1704,7 @@ void Engine::loseDevice() {
   screens_.clear();  // rebuilt on the next frame after a restore
   virtuals_.clear();
   previews_.clear();
+  smalls_.clear();
   screenSources_.clear();
   spout_.reset();
   monitor_.reset();
