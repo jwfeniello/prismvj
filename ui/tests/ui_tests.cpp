@@ -2455,6 +2455,7 @@ class UiTests : public QObject {
     QTest::qWait(1200);
     window.toggleRecording();
     QTRY_COMPARE_WITH_TIMEOUT(recorded.count(), 1, 20000);
+    if (recorded.first()[1].toString().contains(QStringLiteral("built without FFmpeg"))) QSKIP("engine built without FFmpeg");
     QVERIFY2(recorded.first()[1].toString().isEmpty(), qPrintable(recorded.first()[1].toString()));
     QVERIFY(!window.recording() && !window.recordAction()->isChecked());
     const auto seconds = [&](const QString& file) {
