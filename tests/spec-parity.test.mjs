@@ -28,7 +28,14 @@ function canonical(value, ids = true) {
   }
   return value;
 }
-const same = (a, b, message) => assert.deepEqual(canonical(a), canonical(b), message);
+// Single floats hold about seven digits: `a` with the ones that differ from `b`
+// only in the last bit (another system's sine or cosine) taken from `b`.
+function settled(a, b) {
+  if (a instanceof Float32Array && b instanceof Float32Array && a.length === b.length) return a.map((v, i) => Math.abs(v - b[i]) <= Math.abs(b[i]) * 2 ** -23 ? b[i] : v);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || ArrayBuffer.isView(a)) return a;
+  return Object.fromEntries(Object.keys(a).map(key => [key, settled(a[key], b[key])]));
+}
+const same = (a, b, message) => assert.deepEqual(canonical(settled(a, b)), canonical(b), message);
 
 test('geometry: homographies, warps, polygons and meshes match the JavaScript module', { skip }, () => {
   const next = random(7);

@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, mkdir, copyFile, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,8 @@ const script = fileURLToPath(new URL('../scripts/launch.ps1', import.meta.url));
 
 // A copy of the launcher in a scratch "project", so its <project>-data folder lands there too.
 async function project(t, stop = () => {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'prism-launcher-'));
+  // The long form of the folder: the temp folder may be given as C:\Users\RUNNER~1.
+  const root = realpathSync.native(await mkdtemp(path.join(os.tmpdir(), 'prism-launcher-')));
   // Stop what was launched first: its log stays open until it exits.
   t.after(async () => { await stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   await mkdir(path.join(root, 'project', 'scripts'), { recursive: true });

@@ -471,6 +471,16 @@ std::uint64_t Engine::renderFrame(double now) {
   const double asked = platform::now();
   std::lock_guard lock(mutex_);
   const double started = platform::now();
+#ifdef PRISM_HAS_GPU
+  if (!options_.testMode && device_ && !lost_ && device_->behind(now)) {
+    // Left out, and counted as missed with the next one. What has come back goes on.
+    behind_ = true;
+    if (ringReadback_) ringReadback_->pump();
+    if (ndiReadback_) ndiReadback_->pump();
+    collectRecording(false);
+    return frame_;
+  }
+#endif
   ++frame_;
   if (lastFrameTime_ > 0 && now > lastFrameTime_) {
     const double instant = 1.0 / (now - lastFrameTime_);
@@ -482,12 +492,14 @@ std::uint64_t Engine::renderFrame(double now) {
       // Why, for the log: what the frame before took, or the system woke this thread late.
       if (frame_ > 60 && now > lateLogged_ + 1) {
         lateLogged_ = now;
-        std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
+        if (behind_) std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: the GPU was behind\n", static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000);
+        else std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
                      static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
       }
     }
   }
   lastFrameTime_ = now;
+  behind_ = false;
   lastWaited_ = started - asked;
   longestStep_ = 0;
   longestName_ = "nothing";
@@ -536,6 +548,7 @@ std::uint64_t Engine::renderFrame(double now) {
       took("the recording");
       monitorToRing(now);
       took("the preview");
+      if (!options_.testMode) device_->frameSent(now);
     } catch (const std::exception& problem) {
       compositorErrors_.push_back(std::string("render:") + problem.what());
     }

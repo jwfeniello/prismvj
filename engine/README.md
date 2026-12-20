@@ -41,9 +41,10 @@ A frame has 16.7 ms. These rules keep slow work out of it; each one came from a 
 - **Textures are created empty** and filled afterwards. Creating one with its first picture makes the driver stop for 15 to 35 ms. HAP, DXV, GIF, text and live inputs refill the textures they have.
 - **Pictures come back on a worker** (`src/gpu/readback.cpp`): for recordings, NDI and the frame ring. Copying 8 MB of mapped memory takes 5 to 16 ms while decoders use the memory bus.
 - **Output windows never wait.** When another program keeps the GPU busy for 40 ms, the desktop falls behind and `Present` waits for it, which held every output and the preview up. A window now skips the picture instead. On a hardware adapter the engine also asks for GPU priority over other programs.
+- **The engine stays with the GPU.** While a frame sent more than 100 ms ago is unfinished and another one waits, no new frame is drawn. Without that limit a slow GPU (or the software renderer on four cores) gets an ever longer queue, and previews, snapshots and recordings wait behind all of it.
 - **Threads for single tasks** go through `src/platform/task_threads.h`, which joins the ones that have ended. One kept in a list costs a handle each time.
 
-The status block counts late frames (`Missed presents`): a frame that starts more than one and a half intervals after the one before. It is the engine's own clock, not the display's. The log says why, at most once a second: the system woke the thread late, the frame before waited for a command, or drawing it or sending it out took too long, with the longest step of sending. A picture an output window had to skip counts as missed too, and the log says so separately ("was not shown").
+The status block counts late frames (`Missed presents`): a frame that starts more than one and a half intervals after the one before. It is the engine's own clock, not the display's. The log says why, at most once a second: the GPU was behind, the system woke the thread late, the frame before waited for a command, or drawing it or sending it out took too long, with the longest step of sending. A picture an output window had to skip counts as missed too, and the log says so separately ("was not shown").
 
 ## Building
 

@@ -142,6 +142,7 @@ class Engine {
   // project.load / project.patch: the revision the compositor's project has.
   double revision_ = 0;
   std::uint32_t missed_ = 0;  // live frames that came too late, or that an output window did not show
+  bool behind_ = false;       // the GPU was, so the frames since the last one were left out
   bool heldBack_ = false;     // the second, in this frame
   void monitorToRing(double now);
   ipc::Handlers handlers_;

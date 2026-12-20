@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <fstream>
@@ -65,6 +66,10 @@ struct Device::Impl {
   std::size_t timer = 0;
   bool timing = false;
   double gpuMs = 0;
+  // Frames the GPU has not finished, oldest first, and queries to use again.
+  struct Sent { RefCntAutoPtr<ID3D11Query> end; double at = 0; };
+  std::deque<Sent> sent;
+  std::vector<RefCntAutoPtr<ID3D11Query>> marks;
 
   ID3D11DeviceContext* native() {
     RefCntAutoPtr<IDeviceContextD3D11> d3d(context, IID_DeviceContextD3D11);
@@ -543,6 +548,34 @@ void Device::endTiming() {
 }
 
 double Device::gpuMs() const { return impl_->gpuMs; }
+
+void Device::frameSent(double now) {
+  Impl& d = *impl_;
+  ID3D11DeviceContext* context = d.native();
+  if (!context) return;
+  Impl::Sent mark;
+  mark.at = now;
+  if (!d.marks.empty()) { mark.end = d.marks.back(); d.marks.pop_back(); }
+  else {
+    RefCntAutoPtr<IRenderDeviceD3D11> d3d(d.device, IID_RenderDeviceD3D11);
+    const D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+    if (!d3d || FAILED(d3d->GetD3D11Device()->CreateQuery(&desc, &mark.end))) return;
+  }
+  context->End(mark.end);
+  d.sent.push_back(std::move(mark));
+}
+
+bool Device::behind(double now) {
+  Impl& d = *impl_;
+  ID3D11DeviceContext* context = d.native();
+  if (!context) return false;
+  // S_FALSE is "not yet"; a lost device answers with an error, and is found out when it draws.
+  while (!d.sent.empty() && context->GetData(d.sent.front().end, nullptr, 0, 0) != S_FALSE) {
+    d.marks.push_back(d.sent.front().end);
+    d.sent.pop_front();
+  }
+  return d.sent.size() >= 2 && now - d.sent.front().at > 0.1;
+}
 
 void Device::copy(const Texture& source, Texture& target) {
   if (source.width() != target.width() || source.height() != target.height() || source.impl_->format != target.impl_->format) throw std::runtime_error("copy needs textures of the same size and format.");

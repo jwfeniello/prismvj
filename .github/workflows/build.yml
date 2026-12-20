@@ -88,7 +88,8 @@ jobs:
           $env:QT_QPA_PLATFORM = 'offscreen'
           # The test program has no console: its results go through a file.
           $PSNativeCommandUseErrorActionPreference = $false
-          Start-Process "$ui\Release\prism_ui_tests.exe" -ArgumentList '-o', "$ui\results.txt,txt" -Wait -PassThru | ForEach-Object { $failed = $_.ExitCode }
+          $run = Start-Process "$ui\Release\prism_ui_tests.exe" -ArgumentList '-o', "$ui\results.txt,txt" -Wait -PassThru
+          $failed = $run.ExitCode
           Get-Content "$ui\results.txt" | Select-String -Pattern '^(FAIL|SKIP|QFATAL|Totals| )' | ForEach-Object { $_.Line }
           $PSNativeCommandUseErrorActionPreference = $true
           if ($failed) { throw "prism_ui_tests failed with exit code $failed" }

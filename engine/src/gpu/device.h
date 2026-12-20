@@ -146,6 +146,12 @@ class Device {
   void beginTiming();
   void endTiming();
   double gpuMs() const;
+  // Marks the end of a frame's work, sent at `now` (seconds).
+  void frameSent(double now);
+  // Whether the GPU still works on a frame sent over 100 ms ago, with another
+  // one waiting. More frames would only wait too, and everything read back
+  // with them: on a slow GPU the queue grows for as long as frames are added.
+  bool behind(double now);
   // Copies a whole texture of the same size and format.
   void copy(const Texture& source, Texture& target);
 
