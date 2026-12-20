@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "platform/clock.h"
+#include "platform/multimedia_thread.h"
 #include "protocol/base64.h"
 
 #include <cstring>
@@ -1537,6 +1538,7 @@ void Engine::run(const std::atomic<bool>& stop) {
 #ifdef _WIN32
   // Before encoders, decoders and other programs; it sleeps most of the time.
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+  const platform::MultimediaThread multimedia;
   // Sleep alone wakes on the system tick, up to 15.6 ms late.
   const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 #endif

@@ -35,11 +35,12 @@ Not yet: EXR and TGA stills (1D).
 
 A frame has 16.7 ms. These rules keep slow work out of it; each one came from a measurement, so measure before changing them (`soak` in `ui/README.md`).
 
-- **The render thread** runs above normal priority and waits on a high-resolution timer (Windows).
+- **The render thread** is scheduled by Windows as a multimedia thread (`src/platform/multimedia_thread.h`, also for sound in and out) and waits on a high-resolution timer. With `THREAD_PRIORITY_HIGHEST` alone, another program's busy thread of a higher priority on the same core woke it up to 13 ms late; as a multimedia thread it stayed within 3 ms in the same test.
 - **The engine's lock** is held for a frame or for a change to the project, never while a file is read or an encoder opens. `record.start`, `record.stop`, `media.prepare`, `mask.prepare`, `clip.preview` and `snapshot` let go of it while they wait.
 - **Files open on background threads** in live rendering: movies, stills, GIFs, image sequences and masks. A clip draws when its file is there. A file that nobody asks for again (its clip was replaced meanwhile) is closed after 600 frames, also on a background thread. A clip with a mask waits for the mask, so it never shows uncut. Test rendering reads them on the spot.
 - **Textures are created empty** and filled afterwards. Creating one with its first picture makes the driver stop for 15 to 35 ms. HAP, DXV, GIF, text and live inputs refill the textures they have, and so do the preview monitor and the thumbnails.
 - **Pictures come back on a worker** (`src/gpu/readback.cpp`): for recordings, NDI and the frame ring. Copying 8 MB of mapped memory takes 5 to 16 ms while decoders use the memory bus.
+- **A frame is handed to the GPU when it ends** (`Device::frameSent`). Presenting and reading back do that too, but with no output open and no preview due, the end of a frame stayed behind until the next one began, 16.7 ms later.
 - **Output windows never wait.** When another program keeps the GPU busy for 40 ms, the desktop falls behind and `Present` waits for it, which held every output and the preview up. A window now skips the picture instead. On a hardware adapter the engine also asks for GPU priority over other programs.
 - **The engine stays with the GPU.** While a frame sent more than 100 ms ago is unfinished and another one waits, no new frame is drawn. Without that limit a slow GPU (or the software renderer on four cores) gets an ever longer queue, and previews, snapshots and recordings wait behind all of it.
 - **Threads for single tasks** go through `src/platform/task_threads.h`, which joins the ones that have ended. One kept in a list costs a handle each time.

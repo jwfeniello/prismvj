@@ -369,18 +369,20 @@ Measure everything in stage 0, then again at the end of stages 1, 2 and 3, on th
 
 ### Measured at the end of stage 3
 
-On the reference machine (32-thread CPU, RTX 2060 SUPER, Windows 10), 2026-12-19, with the Qt UI. `ui/README.md` says how to repeat it. The soak ran for two hours with a hidden output window, a clip change every 10 seconds, a deck change every 75, and a recording every 5 minutes. Its frame times are from 1,200 samples a minute.
+On the reference machine (32-thread CPU, RTX 2060 SUPER, Windows 10), 2026-12-19 and 20, with the Qt UI. `ui/README.md` says how to repeat it. The soak ran for two hours with a hidden output window, a clip change every 10 seconds, a deck change every 75, and a recording every 5 minutes. Its frame times are from 1,200 samples a minute.
 
 | Metric | Measured | Target | |
 | --- | --- | --- | --- |
-| Engine GPU time at the reference workload | Median 2.7 ms. p99 was 6.8 ms in a typical minute, and 8.1 to 10.0 ms in 9 of 117 minutes | p99 below 8 ms | Missed in 9 minutes; the cause is not known |
-| Missed frames over two hours | 0, by the engine's own clock (frames that started late), not by the display's | 0 | Met, but not checked on a display |
-| MIDI note to the first frame drawn with its clip | Median 14 ms, 99% within 25 ms (120 notes, `latency` in `ui/tests`) | 33 ms | Met |
+| Engine GPU time at the reference workload | Median 2.7 ms. p99 was 5.8 ms in a typical minute and at most 7.0 ms in all 117 minutes | p99 below 8 ms | Met. 63 of 140,540 samples took 8 ms or more, the longest 12 ms |
+| Missed frames over two hours | 1 of about 432,000, by the engine's own clock (frames that started late), not by the display's | 0 | Missed by one frame; see below |
+| MIDI note to the first frame drawn with its clip | Median 14 to 15 ms, 99% within 29 ms (two runs of 120 notes, `latency` in `ui/tests`) | 33 ms | Met |
 | Composition to Spout | Sent as a texture in 0.2 ms | Under one frame, GPU copy only | Met |
 | HAP decode, 1080p Hap Q | Median 1.8 ms, 99% 2.8 ms, one core | Under 3 ms | Met |
 | Audio output latency | 23 ms as the device reports it | 20 ms | Missed by 3 ms |
 | Startup to the third frame in the window | 2.2 to 2.4 s; the engine alone answers after 0.25 s | No slower than before | Not compared with Electron |
-| Memory and handles over the soak | Engine memory 2,041 MB after half an hour and 2,047 MB at the end. Handles rose by one per recording. With that fixed they stayed at 4,997 to 5,003 through 35 minutes with a recording every 20 seconds | Flat after warm-up | Met in the 40-minute run after the fix; the two hours were not repeated |
+| Memory and handles over the soak | Engine memory 2,016 MB after half an hour, 2,036 MB at the end, never over 2,059 MB. Handles between 5,004 and 5,024, 5,010 at the end | Flat after warm-up | Met |
+
+The missed frame: the engine was idle, and Windows woke its render thread 13.5 ms late, 94 minutes into the run. The run before it had one as well, also after about 94 minutes (16.8 ms late). Multimedia scheduling for that thread, added between the two, did not prevent it, and the cause is not known. Earlier runs failed for causes that are fixed: output windows waited for a desktop that another program kept busy (15 late frames), and the end of a frame was not handed to the GPU while no output was open (p99 up to 17.6 ms). When another program holds the GPU for longer, a window still skips a picture, and it counts as missed.
 
 Not measured: light from a real display (a photodiode), A/V skew through a loopback cable, the Link phase error against a second peer (the tests never join a session on the network), and the NDI path with the real runtime.
 

@@ -5,9 +5,12 @@
 #include <cstdio>
 
 #include "audio/audio_track.h"
+#include "platform/multimedia_thread.h"
 
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <audioclient.h>
 #include <ksmedia.h>
@@ -138,6 +141,7 @@ void AudioInput::run(std::string wanted, std::string* error, std::atomic<int>* r
   struct Close { HANDLE handle; ~Close() { CloseHandle(handle); } } close{event};
   if (FAILED(result = client->SetEventHandle(event)) || FAILED(result = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(capture.put()))) || FAILED(result = client->Start()))
     return fail(code("The audio input does not start", result));
+  const platform::MultimediaThread multimedia;
   ready->store(1);
   std::vector<float> silence;
   bool lost = false;

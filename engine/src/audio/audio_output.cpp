@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "audio/audio_track.h"
+#include "platform/multimedia_thread.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -138,6 +139,7 @@ void AudioOutput::run(const std::string& wanted, Render render, int bufferFrames
   };
   fill(capacity);
   if (FAILED(hr = client->Start())) return fail(hresult("Starting the audio device", hr));
+  const platform::MultimediaThread multimedia;
   ready->store(1);
   while (!stop_) {
     if (WaitForSingleObject(event, 200) != WAIT_OBJECT_0) continue;

@@ -123,7 +123,7 @@ add_library(prism_core STATIC
   src/audio/audio_track.cpp src/audio/mixer.cpp src/audio/effects.cpp src/audio/analysis.cpp src/audio/audio_output.cpp src/audio/audio_input.cpp
 )
 if(WIN32)
-  target_link_libraries(prism_core PUBLIC ole32)
+  target_link_libraries(prism_core PUBLIC ole32 avrt)
 endif()
 target_link_libraries(prism_core PUBLIC prism_ipc prism_platform prism_output_logic prism_logic)
 prism_target_options(prism_core)

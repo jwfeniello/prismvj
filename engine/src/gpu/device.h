@@ -146,7 +146,8 @@ class Device {
   void beginTiming();
   void endTiming();
   double gpuMs() const;
-  // Marks the end of a frame's work, sent at `now` (seconds).
+  // Marks the end of a frame's work, sent at `now` (seconds), and hands all of
+  // it to the GPU.
   void frameSent(double now);
   // Whether the GPU still works on a frame sent over 100 ms ago, with another
   // one waiting. More frames would only wait too, and everything read back

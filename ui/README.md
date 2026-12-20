@@ -309,7 +309,7 @@ Not yet: MIDI on macOS and Linux (3B) and removing Electron (3C).
   its clip.
 - `PRISM_UI_SOAK_MINUTES=120 PRISM_UI_SOAK_MEDIA=<three 1080p movies> PRISM_UI_SOAK_LOG=<file.csv> prism_ui_tests soak`:
   the stability run of docs/ACCEPTANCE.md, one line a minute. Nothing is shown
-  or heard. `PRISM_UI_SOAK_PACE=5` fits five of its seconds into one, to find what happens rarely; `PRISM_UI_SOAK_RECORD_EVERY=20` makes a recording every 20 seconds
+  or heard. `PRISM_UI_SOAK_PACE=5` fits five of its seconds into one, to find what happens rarely; `PRISM_UI_SOAK_SAMPLES=<file>` writes every sample with its time; `PRISM_UI_SOAK_RECORD_EVERY=20` makes a recording every 20 seconds
   instead of every 5 minutes. A run of 30 minutes or more fails when a frame is
   late after the first minute, or when memory or handles keep growing.
 

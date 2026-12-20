@@ -11,6 +11,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTime>
 #include <QRandomGenerator>
 #include <QToolButton>
 #include <QUdpSocket>
@@ -428,6 +429,9 @@ class UiTests : public QObject {
     const auto movie = [&](int i) { return QDir(qEnvironmentVariable("PRISM_UI_SOAK_MEDIA")).filePath(movies[i % movies.size()]); };
     QFile log(qEnvironmentVariable("PRISM_UI_SOAK_LOG"));
     QVERIFY(log.open(QIODevice::WriteOnly));
+    // PRISM_UI_SOAK_SAMPLES=<file>: every sample with the time of day, to lay beside other measurements.
+    QFile every(qEnvironmentVariable("PRISM_UI_SOAK_SAMPLES"));
+    if (!every.fileName().isEmpty()) { QVERIFY(every.open(QIODevice::WriteOnly)); every.write("time,second,cpu,gpu,missed\n"); }
     QTemporaryDir recordings;
     MainWindow window;
     window.resize(1600, 960);
@@ -504,7 +508,8 @@ class UiTests : public QObject {
     while (clock.elapsed() < minutes * 60000) {
       for (int i = 0; i < 20 / pace; ++i) {
         QTest::qWait(50);
-        if (const auto now = status.read()) { cpu.push_back(now->cpuMs); gpu.push_back(now->gpuMs); fps += now->fps; ++samples; if (!missedBefore && !second) missedBefore = now->missed; }
+        if (const auto now = status.read()) { cpu.push_back(now->cpuMs); gpu.push_back(now->gpuMs); fps += now->fps; ++samples; if (!missedBefore && !second) missedBefore = now->missed;
+          if (every.isOpen()) every.write(QStringLiteral("%1,%2,%3,%4,%5\n").arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz"))).arg(second).arg(now->cpuMs, 0, 'f', 2).arg(now->gpuMs, 0, 'f', 2).arg(now->missed).toUtf8()); }
       }
       ++second;
       QVERIFY2(window.engine().connected(), "the engine stopped");

@@ -562,6 +562,9 @@ void Device::frameSent(double now) {
     if (!d3d || FAILED(d3d->GetD3D11Device()->CreateQuery(&desc, &mark.end))) return;
   }
   context->End(mark.end);
+  // Presenting and reading back send what came before them. A frame with
+  // neither would wait here for the next one, and be finished that much later.
+  context->Flush();
   d.sent.push_back(std::move(mark));
 }
 
