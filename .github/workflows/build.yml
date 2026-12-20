@@ -86,8 +86,12 @@ jobs:
           cmake -S ui -B $ui -G "Visual Studio 17 2022" -A x64 "-DPRISM_ENGINE_BINARY=$env:PRISM_ENGINE_PATH"
           cmake --build $ui --config Release --parallel
           $env:QT_QPA_PLATFORM = 'offscreen'
-          & "$ui\Release\prism_ui_tests.exe"
-          if ($LASTEXITCODE) { throw "prism_ui_tests failed with exit code $LASTEXITCODE" }
+          # The test program has no console: its results go through a file.
+          $PSNativeCommandUseErrorActionPreference = $false
+          Start-Process "$ui\Release\prism_ui_tests.exe" -ArgumentList '-o', "$ui\results.txt,txt" -Wait -PassThru | ForEach-Object { $failed = $_.ExitCode }
+          Get-Content "$ui\results.txt" | Select-String -Pattern '^(FAIL|SKIP|QFATAL|Totals| )' | ForEach-Object { $_.Line }
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($failed) { throw "prism_ui_tests failed with exit code $failed" }
           Remove-Item Env:QT_QPA_PLATFORM
           cmake --install $ui --config Release --prefix $install
           $env:PRISM_UI_PACKAGE = $install

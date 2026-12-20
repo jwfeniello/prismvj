@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include <d3d11.h>
+#include <dxgi.h>
 
 #include "DeviceContext.h"
 #include "DeviceContextD3D11.h"
@@ -86,6 +87,23 @@ void DILIGENT_CALL_TYPE logMessage(DEBUG_MESSAGE_SEVERITY severity, const Char* 
   const char* level = severity == DEBUG_MESSAGE_SEVERITY_WARNING ? "warning" : "error";
   std::fprintf(stderr, "prism-engine: gpu %s: %s\n", level, message);
 }
+
+// The engine's GPU work before that of other programs: a browser or a player
+// drawing for 40 ms otherwise holds an output up for as long. Both calls only
+// ask; without them everything works, with later frames when the GPU is busy.
+void goFirst(ID3D11Device* device) {
+  IDXGIDevice* dxgi = nullptr;
+  if (!device || FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi)))) return;
+  dxgi->SetGPUThreadPriority(7);
+  dxgi->Release();
+  // D3DKMTSetProcessSchedulingPriorityClass, which the SDK declares only for drivers; 4 is "high".
+  using SetClass = LONG(WINAPI*)(HANDLE, int);
+  if (const HMODULE gdi = GetModuleHandleW(L"gdi32.dll") ? GetModuleHandleW(L"gdi32.dll") : LoadLibraryW(L"gdi32.dll"))
+    if (const auto set = reinterpret_cast<SetClass>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass")))) {
+      const LONG status = set(GetCurrentProcess(), 4);
+      if (status < 0) std::fprintf(stderr, "prism-engine: no GPU priority over other programs (0x%08lx)\n", static_cast<unsigned long>(status));
+    }
+}
 }  // namespace
 
 std::unique_ptr<Device> Device::create(const std::string& adapter) {
@@ -109,6 +127,8 @@ std::unique_ptr<Device> Device::create(const std::string& adapter) {
     nativeContext->Release();
   } else if (adapter == "hardware") {
     factory->CreateDeviceAndContextsD3D11(info, &impl->device, contexts);
+    if (impl->device)
+      if (RefCntAutoPtr<IRenderDeviceD3D11> native{impl->device, IID_RenderDeviceD3D11}) goFirst(native->GetD3D11Device());
   } else {
     throw std::runtime_error("--adapter must be \"hardware\" or \"software\".");
   }

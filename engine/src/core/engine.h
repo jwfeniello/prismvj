@@ -106,6 +106,7 @@ class Engine {
   // dmx.input events.
   json::Value dmxInput(const json::Value& body);
   std::unique_ptr<output::DmxReceiver> dmxReceiver_;
+  json::Value dmxInputState() const;  // for test.state, while it runs
   // prolink.start / stop / state: the Pro DJ Link client; snapshots and beats
   // arrive as prolink.state and prolink.beat events.
   json::Value prolinkStart(const json::Value& body);
@@ -140,13 +141,16 @@ class Engine {
 #endif
   // project.load / project.patch: the revision the compositor's project has.
   double revision_ = 0;
-  std::uint32_t missed_ = 0;  // live frames that came too late
+  std::uint32_t missed_ = 0;  // live frames that came too late, or that an output window did not show
+  bool heldBack_ = false;     // the second, in this frame
   void monitorToRing(double now);
   ipc::Handlers handlers_;
   std::uint64_t frame_ = 0, ringFrame_ = 0;
   double lastFrameTime_ = 0, fps_ = 0;
   // Where the last frame's time went, in seconds (renderFrame logs it when the next one is late).
-  double wokenLate_ = 0, lastWaited_ = 0, lastDrawn_ = 0, lastSent_ = 0, lateLogged_ = 0;
+  double wokenLate_ = 0, lastWaited_ = 0, lastDrawn_ = 0, lastSent_ = 0, lateLogged_ = 0, heldLogged_ = 0;
+  double longestStep_ = 0;  // of sending it
+  const char* longestName_ = "nothing";
   std::string gpuError_;  // why there is no device, if there is none
   json::Value voices_;     // the latest transport.frame voices
   json::Value params_;     // and its animated parameter values
@@ -205,7 +209,7 @@ class Engine {
     void* handle = nullptr;  // the window it presents into
     output::WindowRequest request;
     std::string kind, name;
-    std::uint64_t frames = 0, sent = 0;
+    std::uint64_t frames = 0, sent = 0, held = 0;  // held: drawn, but the desktop was still busy
     int drawn = 0;
     std::uint64_t at = 0;  // the engine frame it was rendered in, plus one
   };

@@ -350,6 +350,7 @@ void DisplayWindows::pressEscape(const std::string& screenId) {
 
 namespace {
 // Contained and opaque, rows from the top as a swap chain has them.
+constexpr UINT kChainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 constexpr const char* kFit = R"(#version 300 es
 precision highp float;
 in vec2 uv;
@@ -374,10 +375,12 @@ struct WindowPresenter::Impl {
   gpu::Device& device;
   HWND window;
   ComPtr<IDXGISwapChain1> chain;
+  HANDLE room = nullptr;  // signalled while the desktop can take another picture
   std::unique_ptr<gpu::Program> fit;
   std::unique_ptr<gpu::Texture> picture;
 
   Impl(gpu::Device& d, void* w) : device(d), window(static_cast<HWND>(w)), fit(d.createProgram(gpu::kFullscreenVertexShader, kFit)) {}
+  ~Impl() { if (room) CloseHandle(room); }
 
   void createChain(std::uint32_t width, std::uint32_t height) {
     ComPtr<IDXGIDevice> dxgi;
@@ -397,8 +400,13 @@ struct WindowPresenter::Impl {
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    desc.Flags = kChainFlags;
     check(factory->CreateSwapChainForHwnd(native, window, &desc, nullptr, nullptr, &chain), "Creating the output's swap chain");
     factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
+    ComPtr<IDXGISwapChain2> paced;
+    check(chain.As(&paced), "Reading the output's swap chain");
+    check(paced->SetMaximumFrameLatency(3), "Setting the output's latency");
+    room = paced->GetFrameLatencyWaitableObject();
   }
 };
 
@@ -406,15 +414,18 @@ WindowPresenter::WindowPresenter(gpu::Device& device, void* window) : impl_(std:
 WindowPresenter::~WindowPresenter() = default;
 const gpu::Texture* WindowPresenter::shown() const { return impl_->picture.get(); }
 
-void WindowPresenter::present(const gpu::Texture& picture, int width, int height) {
-  if (width <= 0 || height <= 0) return;  // minimized
+bool WindowPresenter::present(const gpu::Texture& picture, int width, int height) {
+  if (width <= 0 || height <= 0) return true;  // minimized
   Impl& d = *impl_;
   const auto w = static_cast<std::uint32_t>(width), h = static_cast<std::uint32_t>(height);
   if (!d.chain) d.createChain(w, h);
+  // Present waits once the desktop is three pictures behind, for 40 ms and more
+  // while a browser or a player draws: every output and the preview with it.
+  if (d.room && WaitForSingleObject(d.room, 0) == WAIT_TIMEOUT) return false;
   if (!d.picture || d.picture->width() != w || d.picture->height() != h) {
     DXGI_SWAP_CHAIN_DESC1 desc{};
     d.chain->GetDesc1(&desc);
-    if (desc.Width != w || desc.Height != h) check(d.chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "Resizing the output");
+    if (desc.Width != w || desc.Height != h) check(d.chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, kChainFlags), "Resizing the output");
     d.picture = d.device.createTexture(w, h);
   }
   const double scale = std::min(static_cast<double>(w) / picture.width(), static_cast<double>(h) / picture.height());
@@ -424,8 +435,9 @@ void WindowPresenter::present(const gpu::Texture& picture, int width, int height
   static_cast<ID3D11DeviceContext*>(d.device.nativeContext())->CopyResource(back.Get(), static_cast<ID3D11Texture2D*>(d.device.nativeTexture(*d.picture)));
   // Not waiting for the display: the desktop takes the newest picture at its
   // own refresh, and one slow display cannot hold up the others.
-  const HRESULT result = d.chain->Present(0, 0);
+  const HRESULT result = d.chain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
   if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET) check(result, "Presenting the output");
+  return result != DXGI_ERROR_WAS_STILL_DRAWING;
 }
 
 #else
@@ -441,7 +453,7 @@ void DisplayWindows::pressEscape(const std::string&) {}
 struct WindowPresenter::Impl {};
 WindowPresenter::WindowPresenter(gpu::Device&, void*) { throw std::runtime_error("Output windows are not available on this platform yet."); }
 WindowPresenter::~WindowPresenter() = default;
-void WindowPresenter::present(const gpu::Texture&, int, int) {}
+bool WindowPresenter::present(const gpu::Texture&, int, int) { return true; }
 const gpu::Texture* WindowPresenter::shown() const { return nullptr; }
 #endif
 

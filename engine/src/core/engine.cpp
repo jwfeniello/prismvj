@@ -116,11 +116,7 @@ Engine::Engine(Options options) : options_(std::move(options)) {
       json::Object object = state.isObject() ? state.asObject() : json::Object{};
       object["dmx"] = dmxState();
       object["monitor"] = json::Object{{"frames", static_cast<double>(ringMonitor_.frames)}, {"skipped", static_cast<double>(ringMonitor_.skipped)}};
-      if (dmxReceiver_) {
-        const auto s = dmxReceiver_->stats();
-        object["dmxInput"] = json::Object{{"active", dmxReceiver_->active()}, {"received", double(s.received)}, {"rejected", double(s.rejected)},
-                                          {"ignored", double(s.ignored)}, {"emitted", double(s.emitted)}};
-      }
+      if (dmxReceiver_) object["dmxInput"] = dmxInputState();
       object["screens"] = screensState();
 #ifdef PRISM_HAS_FFMPEG
       if (recorder_) object["recording"] = json::Object{{"path", recordingPath_}, {"frames", static_cast<double>(recorder_->frames())}, {"dropped", static_cast<double>(recorder_->dropped())}};
@@ -194,8 +190,24 @@ Engine::Engine(Options options) : options_(std::move(options)) {
       }
       return json::Value(json::Object{});
     };
+#else
+    handlers_[static_cast<std::uint16_t>(Command::TestState)] = [this](const json::Value&) {
+      std::lock_guard lock(mutex_);
+      json::Object object;
+      if (dmxReceiver_) object["dmxInput"] = dmxInputState();
+      return json::Value(object);
+    };
 #endif
   }
+  // The network inputs need no GPU.
+  handlers_[static_cast<std::uint16_t>(Command::DmxInput)] = [this](const json::Value& body) { return dmxInput(body); };
+  handlers_[static_cast<std::uint16_t>(Command::ProLinkStart)] = [this](const json::Value& body) { return prolinkStart(body); };
+  handlers_[static_cast<std::uint16_t>(Command::OscInput)] = [this](const json::Value& body) { return oscInput(body); };
+  handlers_[static_cast<std::uint16_t>(Command::ProLinkStop)] = [this](const json::Value&) { return prolinkStop(); };
+  handlers_[static_cast<std::uint16_t>(Command::ProLinkState)] = [this](const json::Value&) {
+    std::lock_guard lock(mutex_);
+    return prolink_ ? prolink_->snapshot() : json::Value(json::Object{{"running", false}});
+  };
 #ifdef PRISM_HAS_GPU
   handlers_[static_cast<std::uint16_t>(Command::ShareConfig)] = [this](const json::Value& body) { return shareConfig(body); };
   handlers_[static_cast<std::uint16_t>(Command::DmxOutput)] = [this](const json::Value& body) { return dmxOutput(body); };
@@ -217,14 +229,6 @@ Engine::Engine(Options options) : options_(std::move(options)) {
   };
   handlers_[static_cast<std::uint16_t>(Command::AudioConfig)] = [this](const json::Value& body) { return audioConfig(body); };
   handlers_[static_cast<std::uint16_t>(Command::LiveSources)] = [this](const json::Value&) { return liveSources(); };
-  handlers_[static_cast<std::uint16_t>(Command::DmxInput)] = [this](const json::Value& body) { return dmxInput(body); };
-  handlers_[static_cast<std::uint16_t>(Command::ProLinkStart)] = [this](const json::Value& body) { return prolinkStart(body); };
-  handlers_[static_cast<std::uint16_t>(Command::OscInput)] = [this](const json::Value& body) { return oscInput(body); };
-  handlers_[static_cast<std::uint16_t>(Command::ProLinkStop)] = [this](const json::Value&) { return prolinkStop(); };
-  handlers_[static_cast<std::uint16_t>(Command::ProLinkState)] = [this](const json::Value&) {
-    std::lock_guard lock(mutex_);
-    return prolink_ ? prolink_->snapshot() : json::Value(json::Object{{"running", false}});
-  };
   handlers_[static_cast<std::uint16_t>(Command::OutputOpen)] = [this](const json::Value& body) { return outputOpen(body, true); };
   handlers_[static_cast<std::uint16_t>(Command::OutputClose)] = [this](const json::Value& body) { return outputOpen(body, false); };
   handlers_[static_cast<std::uint16_t>(Command::DisplaysQuery)] = [this](const json::Value&) {
@@ -478,13 +482,15 @@ std::uint64_t Engine::renderFrame(double now) {
       // Why, for the log: what the frame before took, or the system woke this thread late.
       if (frame_ > 60 && now > lateLogged_ + 1) {
         lateLogged_ = now;
-        std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms\n",
-                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, lastDrawn_ * 1000, lastSent_ * 1000);
+        std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for a command, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
+                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
       }
     }
   }
   lastFrameTime_ = now;
   lastWaited_ = started - asked;
+  longestStep_ = 0;
+  longestName_ = "nothing";
   double drawn = started;
 #ifdef PRISM_HAS_GPU
   if (!lost_ && compositor_ && compositor_->loaded()) {
@@ -495,9 +501,17 @@ std::uint64_t Engine::renderFrame(double now) {
       readComposition_ = true;
       device_->endTiming();
       drawn = platform::now();
+      double stepped = drawn;
+      const auto took = [&](const char* name) {
+        const double at = platform::now();
+        if (at - stepped > longestStep_) { longestStep_ = at - stepped; longestName_ = name; }
+        stepped = at;
+      };
       sendDmx(now);
+      took("DMX");
       // The composition sender (share.config) gets every finished frame.
       if (spout_ && compositor_->output()) spout_->send(*compositor_->output());
+      took("Spout");
       if (ndi_ && compositor_->output()) {
         const gpu::Texture& picture = *compositor_->output();
         if (options_.testMode) ndi_->send(device_->readPixels(picture, 0, 0, picture.width(), picture.height()), picture.width(), picture.height(), fps_);
@@ -507,9 +521,21 @@ std::uint64_t Engine::renderFrame(double now) {
           ndiReadback_->push(picture, now);
         }
       } else ndiReadback_.reset();
+      took("NDI");
+      heldBack_ = false;
       presentScreens(now);
+      if (heldBack_ && !options_.testMode) {
+        ++missed_;
+        if (now > heldLogged_ + 1) {
+          heldLogged_ = now;
+          std::fprintf(stderr, "prism-engine: frame %llu was not shown: the desktop was still busy with the ones before it\n", static_cast<unsigned long long>(frame_));
+        }
+      }
+      took("the outputs");
       recordFrame(now);
+      took("the recording");
       monitorToRing(now);
+      took("the preview");
     } catch (const std::exception& problem) {
       compositorErrors_.push_back(std::string("render:") + problem.what());
     }
@@ -791,6 +817,11 @@ json::Value Engine::dmxInput(const json::Value& body) {
   return json::Value(json::Object{{"active", true}, {"protocol", protocol}, {"port", port}});
 }
 
+json::Value Engine::dmxInputState() const {
+  const auto s = dmxReceiver_->stats();
+  return json::Object{{"active", dmxReceiver_->active()}, {"received", double(s.received)}, {"rejected", double(s.rejected)}, {"ignored", double(s.ignored)}, {"emitted", double(s.emitted)}};
+}
+
 // prolink.start { number?, name?, ports?, bindAddress?, lookups?, interfaces? }:
 // joins the Pro DJ Link network as a virtual CDJ (ProLink in
 // electron/prolink.cjs). Replies with the first snapshot.
@@ -1053,8 +1084,8 @@ void Engine::presentScreens(double now) {
         // The window appears a moment after it was asked for.
         if (const auto window = kind == "display" ? windows().state(id) : std::nullopt) {
           if (!out.window || out.handle != window->window) { out.window = std::make_unique<output::WindowPresenter>(*device_, window->window); out.handle = window->window; }
-          out.window->present(*out.mapper->output(), window->width, window->height);
-          out.sent++;
+          if (out.window->present(*out.mapper->output(), window->width, window->height)) out.sent++;
+          else { out.held++; heldBack_ = true; }
         }
       } catch (const std::exception& problem) {
         compositorErrors_.push_back("screen:" + id + ": " + problem.what());
@@ -1375,7 +1406,7 @@ json::Value Engine::screensState() const {
   json::Object out;
   for (const auto& [id, screen] : screens_)
   {
-    json::Object item{{"kind", screen.kind}, {"name", screen.name}, {"frames", static_cast<double>(screen.frames)}, {"sent", static_cast<double>(screen.sent)}, {"drawn", screen.drawn}};
+    json::Object item{{"kind", screen.kind}, {"name", screen.name}, {"frames", static_cast<double>(screen.frames)}, {"sent", static_cast<double>(screen.sent)}, {"held", static_cast<double>(screen.held)}, {"drawn", screen.drawn}};
     if (const auto window = windows_ ? windows_->state(id) : std::nullopt)
       item["window"] = json::Object{{"width", window->width}, {"height", window->height}, {"fullscreen", window->fullscreen}, {"visible", window->visible}};
     out[id] = item;

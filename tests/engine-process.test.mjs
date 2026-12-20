@@ -86,6 +86,11 @@ test('the engine answers the handshake, test requests and unimplemented commands
     assert.equal(notice.body.key, 'unimplemented:7');
     pipe.send(106, { id: 9 });
     assert.equal((await pipe.next()).body.id, 9);
+
+    // A request this engine has never heard of is refused, not left waiting.
+    pipe.send(99, { id: 10 });
+    const unknown = await pipe.next();
+    assert.deepEqual([unknown.type, unknown.body.id, unknown.body.ok], [2, 10, false]);
     pipe.end();
     await pipe.closed;
 

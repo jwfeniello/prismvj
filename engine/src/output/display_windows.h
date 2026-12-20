@@ -75,8 +75,10 @@ class WindowPresenter {
   WindowPresenter(gpu::Device& device, void* window);
   ~WindowPresenter();
   // Draws `picture` into a client area of width x height and presents it
-  // without waiting for the display.
-  void present(const gpu::Texture& picture, int width, int height);
+  // without ever waiting: for the display, or for the desktop while another
+  // program keeps the GPU busy. False when the desktop still has the pictures
+  // before this one, which is then not shown.
+  bool present(const gpu::Texture& picture, int width, int height);
   // What the window shows, top row first.
   const gpu::Texture* shown() const;
 

@@ -156,7 +156,7 @@ A shared-memory region rewritten after every engine frame. Layout (little-endian
 | 16 | f64 | Engine time of the frame (shared clock) |
 | 24 | u64 | Engine frame counter |
 | 32 | f32 ×4 | Frames per second, CPU frame ms, GPU frame ms, project revision applied |
-| 48 | u32 ×4 | Missed presents (frames that started more than 1.5 intervals after the one before, not counted in test mode), voice count, meter count, spectrum count |
+| 48 | u32 ×4 | Missed presents (frames that started more than 1.5 intervals after the one before, and frames an output window did not show because the desktop was busy; not counted in test mode), voice count, meter count, spectrum count |
 | 64 | u32 | Offset of the JSON tail |
 | 68 | u32 | Length of the JSON tail |
 | 72 | | Binary arrays, one after the other: voices (none written yet), meters (4 × f32 each: peak L, peak R, RMS L, RMS R; at most 512), spectra (64 × f32 each, 0..1) |

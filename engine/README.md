@@ -40,9 +40,10 @@ A frame has 16.7 ms. These rules keep slow work out of it; each one came from a 
 - **Files open on background threads** in live rendering: movies, stills, GIFs, image sequences and masks. A clip draws when its file is there. A file that nobody asks for again (its clip was replaced meanwhile) is closed after 600 frames, also on a background thread. A clip with a mask waits for the mask, so it never shows uncut. Test rendering reads them on the spot.
 - **Textures are created empty** and filled afterwards. Creating one with its first picture makes the driver stop for 15 to 35 ms. HAP, DXV, GIF, text and live inputs refill the textures they have.
 - **Pictures come back on a worker** (`src/gpu/readback.cpp`): for recordings, NDI and the frame ring. Copying 8 MB of mapped memory takes 5 to 16 ms while decoders use the memory bus.
+- **Output windows never wait.** When another program keeps the GPU busy for 40 ms, the desktop falls behind and `Present` waits for it, which held every output and the preview up. A window now skips the picture instead. On a hardware adapter the engine also asks for GPU priority over other programs.
 - **Threads for single tasks** go through `src/platform/task_threads.h`, which joins the ones that have ended. One kept in a list costs a handle each time.
 
-The status block counts late frames (`Missed presents`): a frame that starts more than one and a half intervals after the one before. It is the engine's own clock, not the display's. The log says why, at most once a second: the system woke the thread late, the frame before waited for a command, or drawing it or sending it out took too long.
+The status block counts late frames (`Missed presents`): a frame that starts more than one and a half intervals after the one before. It is the engine's own clock, not the display's. The log says why, at most once a second: the system woke the thread late, the frame before waited for a command, or drawing it or sending it out took too long, with the longest step of sending. A picture an output window had to skip counts as missed too, and the log says so separately ("was not shown").
 
 ## Building
 

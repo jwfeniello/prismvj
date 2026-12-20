@@ -84,6 +84,8 @@ std::vector<Message> Session::handle(const Message& message) {
   }
   if (message.type == static_cast<std::uint16_t>(Command::TestGpuError)) return {reply(id, true, json::Object{{"error", 0}})};
 
+  // A request always gets an answer: the caller waits for one.
+  if (!isKnownCommand(message.type) && id) return {reply(id, false, "Unknown message type " + std::to_string(message.type) + ".")};
   if (!isKnownCommand(message.type)) return {error("type:" + std::to_string(message.type), "Unknown message type " + std::to_string(message.type) + ".")};
   // Documented but not built yet. Answer requests; report fire-and-forget
   // messages once per type so a 60 Hz stream does not flood the UI.
