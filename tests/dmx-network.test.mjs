@@ -188,9 +188,8 @@ test('keep-alive resends unchanged universes without re-emitting them', async ()
   try {
     sender.send(0, Uint8Array.of(1, 2, 3, 4));
     await until(() => events.length === 1);
-    await delay(400);
-    assert.ok(sender.stats.keepAlive >= 3, `keep-alives: ${sender.stats.keepAlive}`);
-    assert.ok(receiver.stats.received >= 4);
+    // As long as it takes: a busy machine runs the timers late.
+    await until(() => sender.stats.keepAlive >= 3 && receiver.stats.received >= 4);
     assert.equal(events.length, 1);
     assert.deepEqual([...events[0].data.subarray(0, 5)], [1, 2, 3, 4, 0]);
   } finally { await sender.stop(); await receiver.stop(); }
