@@ -2,7 +2,7 @@
 // their dependencies (e.g. ./fx/registry.js) without per-test file lists.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
-const root = new URL('../src/', import.meta.url);
+const root = new URL('../reference/', import.meta.url);
 
 export function sourceFile(url) {
   const path = String(url || '').split('?')[0];

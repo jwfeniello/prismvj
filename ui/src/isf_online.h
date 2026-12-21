@@ -1,5 +1,5 @@
 // The ISF community library at editor.isf.video (milestone 3B), the port of
-// electron/isf-online.cjs: search results and shaders from its public JSON
+// the Electron app's isf-online.cjs: search results and shaders from its public JSON
 // API, thumbnails and bundled images from its Cloudinary account. Installed
 // shaders are saved under <profile>/ISF Library/<id>/ (shader.fs, shader.vs,
 // images, meta.json) and registered again at start. Responses are untrusted:

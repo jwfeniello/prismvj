@@ -1,5 +1,5 @@
 // Output windows on the computer's displays (docs/cpp-port-plan.md, milestone
-// 1F), after src/output/windows.js and the window rules of electron/main.cjs.
+// 1F), after the Electron app's output/windows.js and the window rules of its main.cjs.
 // One thread owns every window and pumps its messages; it never waits for the
 // engine, so presenting into a window from the render thread cannot deadlock.
 //

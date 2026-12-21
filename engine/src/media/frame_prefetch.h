@@ -1,5 +1,5 @@
 // Decoded-frame cache with a background decoder for GPU-codec movies
-// (GpuVideoPlayer.request/_evict/closest in src/gpu-video/player.js): the frame
+// (GpuVideoPlayer.request/_evict/closest in reference/gpu-video/player.js): the frame
 // at the playhead plus up to `ahead` frames in the playback direction decode
 // on a worker thread, at most `maxFrames` stay decoded, and while the wanted
 // frame is still decoding the one the playhead passed most recently is shown.

@@ -1,5 +1,4 @@
-// The launcher (scripts/launch.ps1, "Launch PrismVJ.cmd") starting the Qt UI
-// (docs/cpp-port-plan.md, 3C): with PRISM_UI=qt it runs prism-ui from the
+// The launcher (scripts/launch.ps1, "Launch PrismVJ.cmd"): it runs prism-ui from the
 // installed folder with the profile beside the project, hidden and headless
 // for automated launches, and refuses a missing build with a clear message.
 // Runs when PRISM_UI_PACKAGE names an installed prism-ui folder.
@@ -51,7 +50,7 @@ function processesIn(dir) {
   return out.split(/\r?\n/).filter(Boolean).map(line => line.split('|')).filter(([, file]) => file && path.resolve(path.dirname(file)).toLowerCase() === path.resolve(dir).toLowerCase());
 }
 
-test('PRISM_UI=qt launches the installed prism-ui with the project profile, headless when automated', { skip, timeout: 90000 }, async t => {
+test('the launcher starts the installed prism-ui with the project profile, headless when automated', { skip, timeout: 90000 }, async t => {
   const before = new Set(processesIn(folder).map(([id]) => id));
   const started = () => processesIn(folder).filter(([id]) => !before.has(id));
   const root = await project(t, async () => {
@@ -59,7 +58,7 @@ test('PRISM_UI=qt launches the installed prism-ui with the project profile, head
     for (const deadline = Date.now() + 10000; Date.now() < deadline && started().length;) await new Promise(resolve => setTimeout(resolve, 200));
   });
   const profile = path.join(root, 'profile');
-  const result = await launch(root, { PRISM_UI: 'qt', PRISM_UI_PACKAGE: folder, PRISM_TEST_DATA: profile, PRISM_ENGINE_ADAPTER: process.env.PRISM_ENGINE_ADAPTER || 'software' });
+  const result = await launch(root, { PRISM_UI_PACKAGE: folder, PRISM_TEST_DATA: profile, PRISM_ENGINE_ADAPTER: process.env.PRISM_ENGINE_ADAPTER || 'software' });
   assert.equal(result.code, 0, result.stdout + result.stderr);
   // Running, with the profile and --headless on its command line, writing its log there.
   let mine = [];
@@ -76,9 +75,9 @@ test('PRISM_UI=qt launches the installed prism-ui with the project profile, head
   assert.ok(existsSync(path.join(root, 'project-data', 'temp')));
 });
 
-test('PRISM_UI=qt without an installed build fails with a clear message', { skip: process.platform !== 'win32' && 'the launcher is a Windows script', timeout: 60000 }, async t => {
+test('the launcher without an installed build fails with a clear message', { skip: process.platform !== 'win32' && 'the launcher is a Windows script', timeout: 60000 }, async t => {
   const root = await project(t);
-  const result = await launch(root, { PRISM_UI: 'qt', PRISM_UI_PACKAGE: path.join(root, 'missing'), PRISM_TEST_DATA: path.join(root, 'profile') });
+  const result = await launch(root, { PRISM_UI_PACKAGE: path.join(root, 'missing'), PRISM_TEST_DATA: path.join(root, 'profile') });
   assert.equal(result.code, 1);
-  assert.match(result.stdout + result.stderr, /PRISM_UI=qt, but .*prism-ui\.exe is missing/);
+  assert.match(result.stdout + result.stderr, /PrismVJ is not installed: .*prism-ui\.exe is missing/);
 });

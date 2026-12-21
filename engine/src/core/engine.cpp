@@ -850,7 +850,7 @@ json::Value Engine::dmxInputState() const {
 
 // prolink.start { number?, name?, ports?, bindAddress?, lookups?, interfaces? }:
 // joins the Pro DJ Link network as a virtual CDJ (ProLink in
-// electron/prolink.cjs). Replies with the first snapshot.
+// reference/node/prolink.cjs). Replies with the first snapshot.
 json::Value Engine::prolinkStart(const json::Value& body) {
   prolinkStop();
   std::unique_ptr<logic::ProLinkClient> client;
@@ -1849,7 +1849,7 @@ json::Value Engine::renderSource(const json::Value& body) {
 }
 
 // test.renderComponent with "isf": one frame of an ISF definition (the shape
-// src/fx/isf.js produces) through the engine's ISF host. "instance" keeps
+// reference/fx/isf.js produces) through the engine's ISF host. "instance" keeps
 // buffers and FRAMEINDEX across requests, as one effect would across frames.
 json::Value Engine::renderIsf(const json::Value& body) {
   if (!compositor_) throw ipc::CommandError("No catalog: " + catalogError_);

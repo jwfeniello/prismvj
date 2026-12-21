@@ -13,7 +13,7 @@ import path from 'node:path';
 import { compositionCases, withImages } from '../scripts/composition-cases.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const W = 64, H = 36;
 const imageFolder = await mkdtemp(path.join(os.tmpdir(), 'prism-compositor-images-'));

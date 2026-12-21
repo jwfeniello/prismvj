@@ -1,8 +1,8 @@
 // Akai APC40 (first generation) and APC20 support against a simulated Web MIDI device.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ShortcutManager } from '../src/ui/shortcuts.js';
-import { createProject, createLayer, createClip, Transport } from '../src/model.js';
+import { ShortcutManager } from '../reference/ui/shortcuts.js';
+import { createProject, createLayer, createClip, Transport } from '../reference/model.js';
 import { load } from './impl.mjs';
 const { matchModel, introduction, identityDeviceId, IDENTITY_REQUEST, decode, ledFrame, ringSetup, MODELS, NOTE, CC, LED } = await load('controllers/apc.js');
 const { ControllerManager } = await load('controllers/manager.js');

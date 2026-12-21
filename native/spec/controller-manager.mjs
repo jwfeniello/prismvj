@@ -1,4 +1,4 @@
-// src/controllers/manager.js on the C++ port (engine/src/logic/apc_manager.cpp).
+// reference/controllers/manager.js on the C++ port (engine/src/logic/apc_manager.cpp).
 // Each call sends a snapshot of what the manager reads from the app; the
 // actions and MIDI messages it returns run here, in order, through the
 // caller's callbacks and Web MIDI ports. A port that refuses a message (no

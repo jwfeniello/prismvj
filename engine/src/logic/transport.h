@@ -1,5 +1,5 @@
 // The clip transport (docs/cpp-port-plan.md, milestone 2A): a port of
-// Transport in src/model.js. Quantized triggering, all loop modes, BeatLoopr,
+// Transport in reference/model.js. Quantized triggering, all loop modes, BeatLoopr,
 // cue points, transitions, autopilot, piano voices and release identities,
 // clip routing (own / selected / free layers), group and external speeds,
 // global direction and Link beat sync.

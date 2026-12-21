@@ -1,5 +1,5 @@
 // Pro DJ Link client (docs/cpp-port-plan.md, milestone 2B): a port of the
-// ProLink class and queryTrack in electron/prolink.cjs. ProLinkState is the
+// ProLink class and queryTrack in reference/node/prolink.cjs. ProLinkState is the
 // logic (devices, players, playhead estimates, our announcements, track
 // lookups to make) with the clock and the network interfaces passed in;
 // queryTrack reads a track from a player's database server; ProLinkClient

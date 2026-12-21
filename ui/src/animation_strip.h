@@ -1,4 +1,4 @@
-// The strip under an animated parameter (src/ui/animation-strip.js): its mode
+// The strip under an animated parameter (reference/ui/animation-strip.js): its mode
 // and curve, direction, play mode, length and speed, the in/out points, and a
 // live view: the curve or envelope with the playhead, the meter of a
 // dashboard dial, or the spectrum an Audio Analysis animation follows, where

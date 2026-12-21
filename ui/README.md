@@ -1,6 +1,6 @@
 # prism-ui
 
-The Qt 6 UI that replaces the Electron editor (docs/cpp-port-plan.md, stage 3).
+PrismVJ's app: the Qt 6 UI that replaced the Electron editor (docs/cpp-port-plan.md, stage 3).
 It starts `prism-engine`, talks to it over the control pipe
 (docs/engine-protocol.md) and keeps the project and transport with the stage 2
 C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
@@ -128,7 +128,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   and HAP/DXV movies decode natively; other codecs wait for FFmpeg (1D).
 - Animation (3B): "~" buttons beside the layer's opacity and every float,
   int, bool and choice effect parameter open the animation editor, the fields of the Electron
-  animation strip (`src/ui/animation-strip.js`): Timeline, BPM Sync, Clip
+  animation strip (`reference/ui/animation-strip.js`): Timeline, BPM Sync, Clip
   Position (clip parameters only), Audio Analysis (source by panel, low,
   middle or high band, response, gain, fall) and Dashboard (dial) modes; the
   curve, including an envelope edited with the mouse (click adds a point,
@@ -150,7 +150,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   composition's and the selected layer's parameters, column triggers, clearing
   a layer or everything) and a mode, press "Assign key", then the key. Keys
   then go through `logic::ShortcutEngine` (`engine/src/logic/shortcuts.cpp`,
-  the port of `src/ui/shortcuts.js`: toggle, hold, trigger, set, relative and
+  the port of `reference/ui/shortcuts.js`: toggle, hold, trigger, set, relative and
   value modes, "selected" targets, actions), never while typing in a field;
   values it writes become patches. OSC and DMX shortcuts are learned the same
   way (the source selector: the next OSC address, or the first DMX channel that
@@ -167,7 +167,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   clock (`MidiClock`, 24 pulses a beat over two beats).
 - OSC and DMX input (Preferences): the engine's `osc.input` and `dmx.input`.
   An OSC message goes to an OSC shortcut, else to the Resolume address tree
-  (`logic::applyOSC`, the port of `src/controls.js`: clip and column triggers,
+  (`logic::applyOSC`, the port of `reference/controls.js`: clip and column triggers,
   layer and composition parameters, selection), whose edits send the project
   whole. DMX frames drive DMX shortcuts.
 - Pro DJ Link panel (3B), in the Control tab: joins the CDJ network through the
@@ -193,9 +193,9 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   and track triggers are normalized and kept when a project is opened, saved,
   undone or rebuilt. A section that is not registered is dropped.
 - ISF shaders (3B): the effect and source browsers import ISF `.fs` files
-  or a folder (and its direct subfolders, as `electron/isf-library.cjs`
+  or a folder (and its direct subfolders, as `reference/node/isf-library.cjs`
   reads them, with matching `.vs` files and the IMPORTED images inside the
-  folder as data URLs). `logic/isf_parse.cpp`, the port of `src/fx/isf.js`
+  folder as data URLs). `logic/isf_parse.cpp`, the port of `reference/fx/isf.js`
   (`tests/isf.test.mjs` runs on it, and `spec-parity` compares whole
   translations), turns each into an effect, generator or transition; the
   browser lists warnings and errors, and Remove forgets an import. Imports
@@ -204,7 +204,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   Transitions are offered as blend modes, clip transitions and the
   crossfader's blend.
   "ISF Library…" searches editor.isf.video (`isf_online.cpp`, the port of
-  `electron/isf-online.cjs`): text, category and sort, a type filter,
+  the Electron app's `isf-online.cjs`): text, category and sort, a type filter,
   thumbnails, "Load more", "Open on editor.isf.video", and Install, which
   saves the shader and its bundled images under `<profile>/ISF Library/<id>/`
   and registers it as `isf:web-<id>` with its credit and link; installed
@@ -226,7 +226,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   effects: add, remove, reorder, enable, parameters and their animation,
   sent as patches under `<owner>/audioEffects`.
 - Advanced Output editor (3B), Output → Advanced… (Ctrl+Shift+A):
-  `output_editor.cpp`, after `src/output/editor.js`. A tree of screens with
+  `output_editor.cpp`, after the Electron app's output/editor.js. A tree of screens with
   their slices and masks; the Input Selection stage (over the program
   monitor) and the Output Transformation stage, both in `output_stage.cpp`.
   Transform mode moves, scales and rotates the selection, one item or
@@ -261,10 +261,10 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   ffmpeg encodes two at a time with progress, into a hidden `.part.mov`
   renamed when done; names are numbered, never overwritten. Settings, filter
   chains and arguments come from `logic/hap_convert.cpp`, the port of
-  `electron/hap-converter.cjs` (checked against it in `spec-parity`). FFmpeg
-  is found as the Electron app finds it (`PRISM_FFMPEG_PATH`, the app's
-  `tools` folder, `C:\ffmpeg\bin`, PATH); the preview package does not
-  ship it. Folders and dropped files work too; a
+  `reference/node/hap-converter.cjs` (checked against it in `spec-parity`). FFmpeg
+  is found as the Electron app found it (`PRISM_FFMPEG_PATH`, the app's
+  `tools` folder, `C:\ffmpeg\bin`, PATH); the release zip has it in
+  `tools`. Folders and dropped files work too; a
   numbered still stands for its image sequence, played at a chosen rate. The
   selected file shows a picture at any position and a bar to convert only a
   part of it; sound can be kept as 16 or 24 bit at a chosen rate, or left out.
@@ -274,7 +274,7 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   their lights following, through `logic/apc_manager.cpp`
   (`controllers.cpp`). Learned MIDI shortcuts go first. Tested with
   simulated messages, not with the hardware.
-- Startup rules (3C, as `startup.test.mjs` checks for Electron): test and
+- Startup rules (3C, those the Electron app's `startup.test.mjs` checked): test and
   debugging launches (`PRISM_HEADLESS=1`, `PRISM_TEST_DATA`,
   `NODE_TEST_CONTEXT`, `CI`, `--headless`, `--inspect*`,
   `--remote-debugging-*`) keep the window hidden and never show a dialog;
@@ -283,25 +283,32 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   replaces the profile and also holds the settings then.
   `--profile <folder>` chooses the profile (settings, logs, the ISF Library)
   without making the launch an automated one.
-- Launcher (3C): `Launch PrismVJ.cmd` (`scripts/launch.ps1`) starts the Qt UI
-  with `PRISM_UI=qt`, or when there is no Electron build: prism-ui from
-  `release\prismvj-qt` (`cmake --install <build> --prefix release\prismvj-qt`,
-  or an extracted preview zip; `PRISM_UI_PACKAGE` names another folder), with
-  the same profile beside the project (`<project>-data/profile`) the Electron
-  app uses, hidden and `--headless` for automated launches, `--adapter` from
-  `PRISM_ENGINE_ADAPTER`, and the same "already running" check.
+- Launcher (3C): `Launch PrismVJ.cmd` (`scripts/launch.ps1`) starts
+  prism-ui from `release\prismvj` (`cmake --install <build> --prefix
+  release\prismvj`, or an extracted release zip; then `release\prismvj-qt`;
+  `PRISM_UI_PACKAGE` names another folder), with the profile beside the
+  project (`<project>-data/profile`, the one the Electron app used), hidden
+  and `--headless` for automated launches, `--adapter` from
+  `PRISM_ENGINE_ADAPTER`, and an "already running" check for that profile.
   `tests/launcher.test.mjs` launches a copy of the script against the
   installed build (CI runs it after the package test).
 - Packaging (3C): `cmake --install` gives a folder with prism-ui, Qt's DLLs
   and plugins (windeployqt through Qt's deploy script), `prism-engine` (from
   `-DPRISM_ENGINE_BINARY`) and `catalog/fx-catalog.json`. `--smoke-test`
   starts the engine, waits for live frames and prints a JSON line. `scripts/package-qt.mjs <folder>`
-  adds the licenses (PrismVJ's, the Qt notice in `ui/licenses`, the adapted
-  code in `licenses/`, Diligent Core and the shader tools it builds in) and
-  writes `PrismVJ-<version>-qt-preview-win-x64.zip`. CI builds it, runs both
-  test suites, makes the zip and uploads it as `prism-ui-preview-win-x64`.
+  (`npm run package -- <folder>`) adds ffmpeg and ffprobe in `tools` (from
+  `--tools` or the folder of `PRISM_FFMPEG_PATH`) and the licenses (PrismVJ's,
+  the Qt notice in `ui/licenses`, the adapted code in `licenses/`, Ableton
+  Link and asio, FFmpeg, Diligent Core and the shader tools it builds in) and
+  writes `PrismVJ-<version>-win-x64.zip`. CI builds it, runs both test
+  suites, signs prism-ui and prism-engine when a certificate is set, makes the
+  zip, uploads it as `PrismVJ-win-x64` and publishes it for a version tag.
+- Electron is gone (3C): the shell, the web UI, its tests and its packaging
+  were removed. The JavaScript the C++ was checked against is in
+  `reference/`, for the tests and the catalog export.
 
-Not yet: MIDI on macOS and Linux (3B) and removing Electron (3C).
+Not yet: MIDI on macOS and Linux (3B), and a Linux build of the app (the
+engine's Vulkan layer comes first).
 
 ## Measuring
 

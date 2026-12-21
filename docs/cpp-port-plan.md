@@ -27,15 +27,15 @@ The process split introduced in stage 1 (engine process plus UI process) is mean
 
 ## 1. How the app works today
 
-Almost everything runs in one Electron renderer (the editor window), on one JavaScript thread, once per `requestAnimationFrame` (`frame()` in `src/app.js`):
+Almost everything runs in one Electron renderer (the editor window), on one JavaScript thread, once per `requestAnimationFrame` (`frame()` in `reference/app.js`):
 
-1. `transport.tick(t)` (`src/model.js`, class `Transport`) works out which clips play, at what media time, with what weight and transition.
-2. `applyAnimations()` (`src/automation.js`, `src/animation.js`) writes animated parameter values into the project object.
+1. `transport.tick(t)` (`reference/model.js`, class `Transport`) works out which clips play, at what media time, with what weight and transition.
+2. `applyAnimations()` (`reference/automation.js`, `reference/animation.js`) writes animated parameter values into the project object.
 3. Timecode and Pro DJ Link following adjust the transport.
-4. `engine.render(project, frames, t)` (`src/engine.js`, `LiveEngine`) composites everything in WebGL2. On Windows that is ANGLE on Direct3D 11. Video comes from `<video>` elements, HAP/DXV from `src/gpu-video/` workers, and audio from Web Audio.
-5. `outputs.present(t)` (`src/output/windows.js`) uploads the composition canvas into each output window. Each window comes from `window.open` in the same process and has its own WebGL2 context and an `OutputMapper` (`src/output/mapper.js`).
-6. `shareOutputs.present(t)` reads the composition back through a WebGPU worker (`src/output/share-worker.js`). It hands the pixels to the preload, which passes them to the native Spout/NDI module (`native/video/prism_video.cc`).
-7. DMX pixel sampling (`engine.readRegion` plus `src/dmx.js`), OSC feedback, the preview monitor (a second `LiveEngine` with its own WebGL context) and DOM updates follow.
+4. `engine.render(project, frames, t)` (`reference/engine.js`, `LiveEngine`) composites everything in WebGL2. On Windows that is ANGLE on Direct3D 11. Video comes from `<video>` elements, HAP/DXV from `src/gpu-video/` workers, and audio from Web Audio.
+5. `outputs.present(t)` (`reference/output/windows.js`) uploads the composition canvas into each output window. Each window comes from `window.open` in the same process and has its own WebGL2 context and an `OutputMapper` (`reference/output/mapper.js`).
+6. `shareOutputs.present(t)` reads the composition back through a WebGPU worker (`reference/output/share-worker.js`). It hands the pixels to the preload, which passes them to the native Spout/NDI module (`native/video/prism_video.cc`).
+7. DMX pixel sampling (`engine.readRegion` plus `reference/dmx.js`), OSC feedback, the preview monitor (a second `LiveEngine` with its own WebGL context) and DOM updates follow.
 
 The Electron main process (`electron/main.cjs`) handles file dialogs and the `prism-media:` protocol (ranged file serving). It also runs FFmpeg as a CLI for playback copies, reverse copies, thumbnails and the HAP converter, owns the UDP sockets for OSC, DMX and Pro DJ Link, and hosts Ableton Link through an N-API module (`native/link/link.cc`), polled every 33 ms.
 
@@ -48,7 +48,7 @@ What this costs, from measurements in [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-
 
 ## 2. Subsystem inventory
 
-Sizes are lines of code and kilobytes in the current tree, excluding vendored Spout, NDI and Link sources. Files that mix subsystems (`engine.js`, `main.cjs`) were split by function, so treat the figures as approximate. `src/app.js` is dense, about 110 characters a line, so kilobytes describe the UI better than line counts. Total: about 23,000 lines, 1.4 MB. The tests and scripts add about 12,100 lines.
+Sizes are lines of code and kilobytes in the current tree, excluding vendored Spout, NDI and Link sources. Files that mix subsystems (`engine.js`, `main.cjs`) were split by function, so treat the figures as approximate. `reference/app.js` is dense, about 110 characters a line, so kilobytes describe the UI better than line counts. Total: about 23,000 lines, 1.4 MB. The tests and scripts add about 12,100 lines.
 
 How each part ports:
 
@@ -60,37 +60,37 @@ How each part ports:
 
 | # | Subsystem | Where it is now | Size | Ports | Stage |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Rendering and compositing: render graph, targets, layers, groups, A/B crossfader buses, masks, XYZ transforms, effect clips, Video Router, layer caches and readbacks, context-loss recovery | `src/engine.js` (compositor parts), `src/blends.js`, `src/gif-playback.js` | ~1,800 lines, 88 KB | Re-target. The GLSL is reused unchanged. | 1 |
-| 2 | Effects and sources catalog: 112 video effects (2 multi-pass, 3 with feedback), 40 shader generators, 39 blend modes (37 also usable as transitions), shared GLSL contract | `src/fx/video-effects.js`, `manual-effects.js`, `sources.js`, `shader-template.js`, `registry.js`, `builtins.js` | ~2,640 lines, 125 KB (mostly GLSL) | Data port. The GLSL bodies and metadata are exported as data and compiled ahead of time. | 1 |
-| 3 | Text Animator: Canvas 2D text with per-character animation | `src/fx/text-animator.js` | ~250 lines, 12 KB | Rewrite on FreeType and HarfBuzz | 1 |
-| 4 | ISF runtime: passes, persistent and float buffers, audio and FFT textures, imported images, transitions | `src/fx/isf-runtime.js` | ~420 lines, 21 KB | Re-target | 1 |
-| 5 | ISF parser and GLSL 1.x to GLSL ES 3.00 translator | `src/fx/isf.js` | ~640 lines, 37 KB | Direct. JavaScript keeps translating during stage 1. | 2 |
+| 1 | Rendering and compositing: render graph, targets, layers, groups, A/B crossfader buses, masks, XYZ transforms, effect clips, Video Router, layer caches and readbacks, context-loss recovery | `reference/engine.js` (compositor parts), `reference/blends.js`, `reference/gif-playback.js` | ~1,800 lines, 88 KB | Re-target. The GLSL is reused unchanged. | 1 |
+| 2 | Effects and sources catalog: 112 video effects (2 multi-pass, 3 with feedback), 40 shader generators, 39 blend modes (37 also usable as transitions), shared GLSL contract | `reference/fx/video-effects.js`, `manual-effects.js`, `sources.js`, `shader-template.js`, `registry.js`, `builtins.js` | ~2,640 lines, 125 KB (mostly GLSL) | Data port. The GLSL bodies and metadata are exported as data and compiled ahead of time. | 1 |
+| 3 | Text Animator: Canvas 2D text with per-character animation | `reference/fx/text-animator.js` | ~250 lines, 12 KB | Rewrite on FreeType and HarfBuzz | 1 |
+| 4 | ISF runtime: passes, persistent and float buffers, audio and FFT textures, imported images, transitions | `reference/fx/isf-runtime.js` | ~420 lines, 21 KB | Re-target | 1 |
+| 5 | ISF parser and GLSL 1.x to GLSL ES 3.00 translator | `reference/fx/isf.js` | ~640 lines, 37 KB | Direct. JavaScript keeps translating during stage 1. | 2 |
 | 6 | ISF library: folder scan, editor.isf.video search and install | `electron/isf-library.cjs`, `isf-online.cjs` | ~290 lines, 15 KB | Direct, with an HTTP client | 2 |
 | 7 | HAP and DXV on the GPU: MOV index, Snappy, HAP sections, DXV (LGPL port of FFmpeg), prefetch, compressed upload and conversion pass | `src/gpu-video/*` | ~1,150 lines, 55 KB | Direct (decompression) plus re-target (upload) | 1 |
-| 8 | Other video and audio playback: `<video>`/`<audio>` elements, media-clock sync, reverse via reverse files | `src/engine.js` (media prepare/sync) | ~490 lines, 28 KB | Replace with FFmpeg (libavformat, libavcodec, hardware decode) | 1 |
-| 9 | FFmpeg-converted cache: playback copies for MOV/ProRes/etc., image-sequence copies, reverse copies for long-GOP files, opaque-DXV migration, thumbnails, keyframe probe | `electron/media-converter.cjs`, `image-sequence.cjs`, media parts of `main.cjs` | ~1,370 lines, 74 KB | Retire the playback copies (the engine decodes the originals). Keep reverse copies for long-GOP files, plus thumbnails, as FFmpeg jobs. | 1 and 2 |
-| 10 | Audio: clip voices, layer/group/master buses, pan, limiter, meters, 64-band analysers, external input, output device | `src/engine.js` (audio parts) | ~190 lines, 10 KB | Replace (device I/O) plus re-target (graph) | 1 |
-| 11 | Audio effects: 19 effects built from Web Audio nodes (biquads, delays, convolver, compressor, waveshaper) | `src/audio-fx.js` | ~520 lines, 28 KB | Re-target onto a Web Audio-style C++ graph | 1 |
-| 12 | Project model and transport: schema, validation, serialization, decks/layers/columns, groups, persistent clips, `Transport` (quantize, BPM sync, loop modes, cues, BeatLoopr, transitions, autopilot, piano voices) | `src/model.js`, `composition.js`, `persistent-clips.js` | ~1,160 lines, 67 KB | Direct | 2 |
-| 13 | Parameter animation and paths: timeline/BPM/clip/FFT/dashboard modes, envelopes, path addressing, expressions, dashboards | `src/animation.js`, `automation.js`, `params.js`, `expression.js`, `dashboard.js` | ~460 lines, 24 KB | Direct | 2 |
-| 14 | SMPTE LTC timecode: decoder (AudioWorklet), generator, timecode maths, clip mapping | `src/smpte.js`, `public/ltc-worklet.js` | ~590 lines, 27 KB | Direct. The decoder runs on the audio input thread. | 2 |
-| 15 | Advanced Output mapping: screens, slices, perspective/grid/bezier warps, masks, soft edges, colour, test card, output delay | `src/output/mapper.js`, `geometry.js`, `output-model.js` | ~1,300 lines, 69 KB | `geometry.js` and `output-model.js` direct; `mapper.js` re-target | 1 |
-| 16 | Output windows: one window per display screen, placement, fullscreen; JPEG compatibility window | `src/output/windows.js`, output parts of `main.cjs` | ~120 lines plus main | Replace with native windows. The JPEG compatibility path is retired. | 1 |
-| 17 | Advanced Output editor (UI) | `src/output/editor.js`, CSS | ~1,410 lines, 92 KB | Rewrite. It stays in Electron until stage 3. | 3 |
+| 8 | Other video and audio playback: `<video>`/`<audio>` elements, media-clock sync, reverse via reverse files | `reference/engine.js` (media prepare/sync) | ~490 lines, 28 KB | Replace with FFmpeg (libavformat, libavcodec, hardware decode) | 1 |
+| 9 | FFmpeg-converted cache: playback copies for MOV/ProRes/etc., image-sequence copies, reverse copies for long-GOP files, opaque-DXV migration, thumbnails, keyframe probe | `reference/node/media-converter.cjs`, `image-sequence.cjs`, media parts of `main.cjs` | ~1,370 lines, 74 KB | Retire the playback copies (the engine decodes the originals). Keep reverse copies for long-GOP files, plus thumbnails, as FFmpeg jobs. | 1 and 2 |
+| 10 | Audio: clip voices, layer/group/master buses, pan, limiter, meters, 64-band analysers, external input, output device | `reference/engine.js` (audio parts) | ~190 lines, 10 KB | Replace (device I/O) plus re-target (graph) | 1 |
+| 11 | Audio effects: 19 effects built from Web Audio nodes (biquads, delays, convolver, compressor, waveshaper) | `reference/audio-fx.js` | ~520 lines, 28 KB | Re-target onto a Web Audio-style C++ graph | 1 |
+| 12 | Project model and transport: schema, validation, serialization, decks/layers/columns, groups, persistent clips, `Transport` (quantize, BPM sync, loop modes, cues, BeatLoopr, transitions, autopilot, piano voices) | `reference/model.js`, `composition.js`, `persistent-clips.js` | ~1,160 lines, 67 KB | Direct | 2 |
+| 13 | Parameter animation and paths: timeline/BPM/clip/FFT/dashboard modes, envelopes, path addressing, expressions, dashboards | `reference/animation.js`, `automation.js`, `params.js`, `expression.js`, `dashboard.js` | ~460 lines, 24 KB | Direct | 2 |
+| 14 | SMPTE LTC timecode: decoder (AudioWorklet), generator, timecode maths, clip mapping | `reference/smpte.js`, `reference/ltc-worklet.js` | ~590 lines, 27 KB | Direct. The decoder runs on the audio input thread. | 2 |
+| 15 | Advanced Output mapping: screens, slices, perspective/grid/bezier warps, masks, soft edges, colour, test card, output delay | `reference/output/mapper.js`, `geometry.js`, `output-model.js` | ~1,300 lines, 69 KB | `geometry.js` and `output-model.js` direct; `mapper.js` re-target | 1 |
+| 16 | Output windows: one window per display screen, placement, fullscreen; JPEG compatibility window | `reference/output/windows.js`, output parts of `main.cjs` | ~120 lines plus main | Replace with native windows. The JPEG compatibility path is retired. | 1 |
+| 17 | Advanced Output editor (UI) | `reference/output/editor.js`, CSS | ~1,410 lines, 92 KB | Rewrite. It stays in Electron until stage 3. | 3 |
 | 18 | Spout and NDI, native side: sender/receiver threads, NDI runtime loading | `native/video/prism_video.cc` | ~570 lines, 26 KB | Move into the engine. Spout switches from CPU images to D3D11 textures. | 1 |
-| 19 | Spout and NDI, JavaScript side: WebGPU readback worker, preload frame bridge, page plumbing | `src/output/video-share.js`, `share-worker.js`, `electron/preload.cjs` | ~520 lines, 25 KB | Retire | 1 |
+| 19 | Spout and NDI, JavaScript side: WebGPU readback worker, preload frame bridge, page plumbing | `reference/output/video-share.js`, `share-worker.js`, `electron/preload.cjs` | ~520 lines, 25 KB | Retire | 1 |
 | 20 | Ableton Link | `native/link/link.cc`, `electron/link.cjs` | ~195 lines, 7 KB | Move the existing C++ in-process, next to the transport | 2 |
-| 21 | Pro DJ Link and track triggers: virtual CDJ, status/beat/position packets, database queries | `electron/prolink.cjs`, `src/track-triggers.js` | ~430 lines, 24 KB | Direct, on asio | 2 |
-| 22 | DMX: Art-Net 4 and sACN framing and sockets, fixture config, pixel sampling | `electron/dmx-network.cjs`, `src/dmx.js` | ~870 lines, 48 KB | Direct, on asio. Sampling moves to the GPU. | Output 1, input 2 |
-| 23 | MIDI and shortcuts: learn, feedback, MIDI clock, APC40/APC20 host mode | `src/ui/shortcuts.js`, `src/controllers/*` | ~700 lines, 42 KB | Web MIDI replaced by RtMidi; mapping logic direct; keyboard capture stays in the UI | 2 |
-| 24 | OSC: packet codec, UDP in/out, address routes | OSC parts of `main.cjs`, `src/controls.js` | ~320 lines, 17 KB | Direct, on asio | 2 |
-| 25 | HAP converter: backend queue | `electron/hap-converter.cjs` | ~450 lines, 28 KB | Direct. Keep FFmpeg as a separate process per job. | 2 |
+| 21 | Pro DJ Link and track triggers: virtual CDJ, status/beat/position packets, database queries | `reference/node/prolink.cjs`, `reference/track-triggers.js` | ~430 lines, 24 KB | Direct, on asio | 2 |
+| 22 | DMX: Art-Net 4 and sACN framing and sockets, fixture config, pixel sampling | `reference/node/dmx-network.cjs`, `reference/dmx.js` | ~870 lines, 48 KB | Direct, on asio. Sampling moves to the GPU. | Output 1, input 2 |
+| 23 | MIDI and shortcuts: learn, feedback, MIDI clock, APC40/APC20 host mode | `reference/ui/shortcuts.js`, `src/controllers/*` | ~700 lines, 42 KB | Web MIDI replaced by RtMidi; mapping logic direct; keyboard capture stays in the UI | 2 |
+| 24 | OSC: packet codec, UDP in/out, address routes | OSC parts of `main.cjs`, `reference/controls.js` | ~320 lines, 17 KB | Direct, on asio | 2 |
+| 25 | HAP converter: backend queue | `reference/node/hap-converter.cjs` | ~450 lines, 28 KB | Direct. Keep FFmpeg as a separate process per job. | 2 |
 | 26 | HAP converter: UI | `src/converter/*` | ~500 lines, 38 KB | Rewrite | 3 |
-| 27 | Project save/load: atomic writes, autosave, recovery, reconnect/relink, preferences | `main.cjs` (project parts), `src/preferences.js`, validation in `model.js` | ~200 lines plus model | Direct | 2 |
-| 28 | Files browser: roots, listings, bookmarks, thumbnails | `src/files-browser.js`, browse parts of `main.cjs`, `src/thumbnails.js` | ~240 lines, 16 KB | Backend direct (`std::filesystem`); UI rewrite | 2 and 3 |
+| 27 | Project save/load: atomic writes, autosave, recovery, reconnect/relink, preferences | `main.cjs` (project parts), `reference/preferences.js`, validation in `model.js` | ~200 lines plus model | Direct | 2 |
+| 28 | Files browser: roots, listings, bookmarks, thumbnails | `reference/files-browser.js`, browse parts of `main.cjs`, `reference/thumbnails.js` | ~240 lines, 16 KB | Backend direct (`std::filesystem`); UI rewrite | 2 and 3 |
 | 29 | Recording and snapshots: MediaRecorder WebM with chunked writes; PNG of output or clip | `engine.js` (`recordingStream`, `capturePNG`), `app.js`, `main.cjs` | ~150 lines | Replace with a libavcodec encoder and a PNG writer | 1 |
 | 30 | Live inputs: capture devices and screen capture | `engine.js` (`_prepareCapture`), `app.js` | ~80 lines | Replace with native capture | 1 |
-| 31 | UI panels: clip bank, decks, layers, inspectors, parameter controls, animation strips, effects browser, dialogs, layout | `src/app.js`, `layout.js`, `inspector-fields.js`, `src/ui/param-controls.js`, `animation-strip.js`, CSS | ~2,900 lines, 306 KB | Rewrite | 3 |
+| 31 | UI panels: clip bank, decks, layers, inspectors, parameter controls, animation strips, effects browser, dialogs, layout | `reference/app.js`, `layout.js`, `inspector-fields.js`, `reference/ui/param-controls.js`, `animation-strip.js`, CSS | ~2,900 lines, 306 KB | Rewrite | 3 |
 | 32 | Electron shell: windows, IPC, startup checks, logging | rest of `main.cjs`, `preload.cjs`, `startup.cjs` | ~570 lines, 31 KB | Shrinks in stage 2; removed in stage 3 | 3 |
 
 Things that disappear because the browser is gone:
@@ -158,7 +158,7 @@ The facade (`prism::gpu`) exposes what the compositor uses: textures and render 
 ### Shader pipeline
 
 - **Catalog shaders** (built-in effects, sources, blends, the HAP/DXV conversion pass, mapper shaders) compile at build time with glslang, SPIRV-Cross and FXC/DXC into a shader pack per backend. Startup then compiles nothing.
-- **ISF shaders** compile at run time on a thread pool. In stage 1 the engine receives ISF already translated to GLSL ES 3.00 by `src/fx/isf.js`; stage 2 ports the translator. The path is: glslang (ES 300 profile, relaxed Vulkan rules so loose uniforms land in a default uniform block), SPIR-V, SPIRV-Cross, HLSL 5.0, FXC. The result goes into the disk cache.
+- **ISF shaders** compile at run time on a thread pool. In stage 1 the engine receives ISF already translated to GLSL ES 3.00 by `reference/fx/isf.js`; stage 2 ports the translator. The path is: glslang (ES 300 profile, relaxed Vulkan rules so loose uniforms land in a default uniform block), SPIR-V, SPIRV-Cross, HLSL 5.0, FXC. The result goes into the disk cache.
 - **Line mapping.** The translator keeps a map from output lines to input lines, so compile errors point at the user's `.fs` file.
 
 ### UI: Qt 6 or Dear ImGui
@@ -203,7 +203,7 @@ The UI is the authority for project state and the transport clock in stage 1. Th
 | --- | --- | --- | --- |
 | `hello` | Protocol version and client kind; the engine answers with its version and capabilities (backend, GPU, BC/float support, NDI status) | Connect, and every reconnect | — |
 | `project.load` | Full serialized project (`serializeProject`, file paths only, no session URLs) | Open, new, recover, engine restart | the `project` argument of `render()` |
-| `project.patch` | List of `{op: set/insert/remove/move, path, value}`, using the path addressing from `src/params.js` plus ids for structure (decks, layers, clips, effects, screens) | After edits. `changed()` is called at about 100 places in `app.js`, and one diff against the last sent snapshot per animation frame covers them all without instrumenting each one. | in-place mutation read by `render()` |
+| `project.patch` | List of `{op: set/insert/remove/move, path, value}`, using the path addressing from `reference/params.js` plus ids for structure (decks, layers, clips, effects, screens) | After edits. `changed()` is called at about 100 places in `app.js`, and one diff against the last sent snapshot per animation frame covers them all without instrumenting each one. | in-place mutation read by `render()` |
 | `fx.define` / `fx.remove` | Effect, source or transition definition: id, params, passes, GLSL (catalog) or translated ISF source plus images | Startup (catalog version check only, since the engine ships the pack), ISF import or install | `registerEffect`, `prewarm` |
 | `transport.frame` | Clock stamp, beat, voices (`layerId, clipId, voiceId, sourceLayerId, time, position, rate, direction, weight`, transition fields), resolved values of animated parameters by path | Every UI frame | the `frames` argument of `render()`, `applyAnimations` writes |
 | `view.preview` | Preview project and its own transport frames, or `null` | Preview start/stop, effect preview | second `LiveEngine` |
@@ -313,7 +313,7 @@ Acceptance: `npm test`, `npm run test:ui` and `npm run test:desktop` pass unchan
 
 **Still working at the end of stage 1:** everything users have today, with the same UI, project files, shortcuts, controllers, Link, Pro DJ Link, OSC, DMX input, timecode and converter. The difference: outputs, Spout, NDI and DMX output keep running when the UI stalls, and the converted playback cache is no longer needed.
 
-**Removed at the end of stage 1:** `src/output/share-worker.js`, the preload frame bridge, the JPEG compatibility output window, the opaque-DXV migration, and the S3TC fallback.
+**Removed at the end of stage 1:** `reference/output/share-worker.js`, the preload frame bridge, the JPEG compatibility output window, the opaque-DXV migration, and the S3TC fallback.
 
 ### Stage 2 – Backend services and state authority
 
@@ -335,6 +335,10 @@ The engine becomes the owner of project state and of the clock. The UI turns int
 | **3A** Spike and shell | Two-week Qt 6 spike (clip grid, one inspector, live monitor through shared textures), then the decision. Main window, layout and splitters, monitors, toasts, preferences, file dialogs. | The layout cases of `tests/ui/reference-layout.spec.js` and `workspace.spec.js`, re-expressed as UI automation |
 | **3B** Panels | Clip bank and decks, layer rows, inspectors and parameter controls, animation strips and envelopes, effects/sources/ISF browsers, files browser, Advanced Output editor, converter, Pro DJ Link panel, shortcut mapping. | Every scenario in `tests/ui/*.spec.js` and `files-browser.test.mjs`, re-expressed against the Qt UI. Scenario logic that only touches state becomes protocol-level tests that drive the engine directly. |
 | **3C** Electron removal | Packaging with CMake install plus `windeployqt` / `linuxdeploy`; CI builds and releases; the startup rules from `startup.test.mjs` (hidden automated launches, no native dialogs in tests, logs under the profile); the launcher. | Packaged smoke test, a two-hour soak (ACCEPTANCE V16), the latency table |
+
+**3C status (2026-12-20):** done. The Electron shell, the web UI, the Electron N-API addons (`native/link`, `native/video`; their vendored Link, Spout and NDI sources stay, for prism-ui and the engine), the Playwright UI specs, the Electron desktop tests and the Electron packaging are removed, and `electron` is no longer a dependency. The release zip is the installed Qt build with ffmpeg and ffprobe in `tools` (`scripts/package-qt.mjs`); CI signs and publishes it. The JavaScript the C++ was checked against moved to `reference/`: the logic suites, `spec-parity` and the pixel suites still compare against it, and the effect catalog is still exported from it. The Node test host moved to `tests/engine-host.cjs`.
+
+Given up with Electron, for now: a Linux package (the engine has no Vulkan layer yet, so there is no Linux app), the fixed keyboard keys of the old editor (layer select, clip and column triggers, cues, BeatLoopr, transport and blackout; any control can still get a key under Shortcuts), the offer to convert long-GOP movies or make reverse copies of them, and the test that read the engine's Spout sender through the Electron addon (`engine-live` still sends from one engine and receives in another).
 
 UI automation for Qt Quick: Spix (MIT) or Qt's own `QTest`. Keep scenario names identical to the Playwright specs so coverage can be compared line by line.
 

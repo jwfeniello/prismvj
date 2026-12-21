@@ -1309,7 +1309,7 @@ class UiTests : public QObject {
   }
 
   // "When this song plays, play this clip in sync", and the master's tempo
-  // (tests/prolink-desktop.test.mjs, followProLink in src/app.js).
+  // (tests/prolink-desktop.test.mjs, followProLink in the Electron app's app.js).
   void prolinkDrivesTempoAndTriggers() {
     MainWindow window;
     window.resize(1360, 900);

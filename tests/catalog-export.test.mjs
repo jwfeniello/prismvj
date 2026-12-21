@@ -7,7 +7,7 @@ import { buildCatalog } from '../scripts/export-catalog.mjs';
 
 const committed = JSON.parse(await readFile(new URL('../engine/catalog/fx-catalog.json', import.meta.url), 'utf8'));
 
-test('engine/catalog/fx-catalog.json is up to date with src/ (run node scripts/export-catalog.mjs)', () => {
+test('engine/catalog/fx-catalog.json is up to date with reference/ (run node scripts/export-catalog.mjs)', () => {
   assert.deepEqual(committed, JSON.parse(JSON.stringify(buildCatalog())));
 });
 

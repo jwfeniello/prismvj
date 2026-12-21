@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { load } from './impl.mjs';
 const { createProject, createGroup, validateProject, serializeProject, Transport, LIMITS } = await load('model.js');
 const { createGroupForLayer, setLayerGroup, ungroup, duplicateLayer, clearLayerClips, removeLayer, pruneGroups } = await load('composition.js');
-import { ShortcutManager, describeInput } from '../src/ui/shortcuts.js';
+import { ShortcutManager, describeInput } from '../reference/ui/shortcuts.js';
 
 const contiguous = (project, groupId) => {
   const indexes = project.layers.map((layer, index) => layer.groupId === groupId ? index : -1).filter(index => index >= 0);

@@ -1,4 +1,4 @@
-// A stand-in for OutputMapper (src/output/mapper.js) inside a test page that
+// A stand-in for OutputMapper (reference/output/mapper.js) inside a test page that
 // renders through the native engine's mapper (engine/src/output/mapper.cpp)
 // with test.renderScreen. Served as /output/mapper.js when
 // PRISM_TEST_ENGINE=native; tests/native-bridge.mjs relays the calls.

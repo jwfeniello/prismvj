@@ -1,6 +1,6 @@
 // Imported ISF shaders (milestone 3B, the ISF browser's "Import from disk"):
-// .fs files, or folders read one level deep as electron/isf-library.cjs
-// does, translated by logic::isf::parse (the port of src/fx/isf.js) and
+// .fs files, or folders read one level deep as reference/node/isf-library.cjs
+// does, translated by logic::isf::parse (the port of reference/fx/isf.js) and
 // registered as effects, generators or transitions. The paths are kept in
 // the settings and imported again at startup; MainWindow sends the entries
 // to the engine with fx.define.

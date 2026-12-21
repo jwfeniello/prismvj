@@ -14,7 +14,7 @@ const browserAvailable = existsSync(chrome);
 
 before(async () => {
   if (!browserAvailable) return;
-  const worklet = await readFile(new URL('../public/ltc-worklet.js', import.meta.url));
+  const worklet = await readFile(new URL('../reference/ltc-worklet.js', import.meta.url));
   server = createServer((request, response) => {
     const source = sourceFile(request.url);
     if (source) { response.setHeader('Content-Type', source.type); response.end(source.body); return; }

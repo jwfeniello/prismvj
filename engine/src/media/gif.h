@@ -1,5 +1,5 @@
 // Animated GIFs (docs/cpp-port-plan.md, milestone 1D): a port of
-// src/gif-playback.js. The browser composites frames with ImageDecoder; here a
+// reference/gif-playback.js. The browser composites frames with ImageDecoder; here a
 // small GIF decoder (LZW plus disposal) does the same, so frames follow the
 // transport clock like other clips. Works on every platform.
 #pragma once

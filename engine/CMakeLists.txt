@@ -140,7 +140,7 @@ if(PRISM_GPU)
     PRIVATE glslang SPIRV glslang-default-resource-limits spirv-cross-hlsl spirv-cross-glsl spirv-cross-core d3d11)
   prism_target_options(prism_gpu)
 
-  # Spout (BSD-2-Clause), vendored with the Electron addon in native/video.
+  # Spout (BSD-2-Clause), vendored in native/video/vendor.
   set(PRISM_SPOUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../native/video/vendor/spout)
   add_library(prism_spout_vendor STATIC
     ${PRISM_SPOUT_DIR}/SpoutDX.cpp ${PRISM_SPOUT_DIR}/SpoutDirectX.cpp ${PRISM_SPOUT_DIR}/SpoutSenderNames.cpp

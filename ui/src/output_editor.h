@@ -1,5 +1,5 @@
 // The Advanced Output editor (milestone 3B), the Qt counterpart of
-// src/output/editor.js: a screens list with their slices and masks, the
+// the Electron app's output/editor.js: a screens list with their slices and masks, the
 // Input Selection and Output Transformation stages with direct manipulation
 // (output_stage.h), a properties panel, undo and redo, presets and
 // import/export. The configuration is normalized by output::normalizeOutputConfig

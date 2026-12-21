@@ -6,7 +6,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import { createRequire } from 'node:module';
 
-const { ProLink, parseAnnounce, parseBeat, parseStatus, makeAnnounce, interfaceFor, queryTrack, HEADER } = createRequire(import.meta.url)('../electron/prolink.cjs');
+const { ProLink, parseAnnounce, parseBeat, parseStatus, makeAnnounce, interfaceFor, queryTrack, HEADER } = createRequire(import.meta.url)('../reference/node/prolink.cjs');
 
 function packet(type, length, fill) {
   const buffer = Buffer.alloc(length);

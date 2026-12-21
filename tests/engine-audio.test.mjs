@@ -1,6 +1,6 @@
 // Audio in the native engine (docs/cpp-port-plan.md, milestone 1E): clip
 // soundtracks decoded by FFmpeg and mixed like the Web Audio graph of
-// src/engine.js (volume, layer pan, solo/bypass, master volume, limiter),
+// reference/engine.js (volume, layer pan, solo/bypass, master volume, limiter),
 // following the transport time, rendered offline with test.renderAudio.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,12 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createClip } from '../src/model.js';
+import { createClip } from '../reference/model.js';
 import { decodesSound } from './audio-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
-const { discoverExecutable } = require('../electron/media-converter.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
+const { discoverExecutable } = require('../reference/node/media-converter.cjs');
 const ffmpeg = await discoverExecutable('ffmpeg').catch(() => null);
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary ? 'native engine not built' : !ffmpeg && 'ffmpeg not found';

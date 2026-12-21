@@ -1,5 +1,5 @@
 // ISF host (docs/cpp-port-plan.md, milestone 1C): a port of
-// src/fx/isf-runtime.js. Each definition is one program (PASSINDEX selects the
+// reference/fx/isf-runtime.js. Each definition is one program (PASSINDEX selects the
 // pass); each instance (an effect, a clip's source, a transition) owns its
 // pass buffers, double-buffered so a persistent buffer reads its previous
 // frame while it is rewritten. ISF expects straight alpha: inputs are

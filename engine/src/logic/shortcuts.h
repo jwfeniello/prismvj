@@ -1,4 +1,4 @@
-// Shortcuts (a port of the matching half of src/ui/shortcuts.js): keyboard,
+// Shortcuts (a port of the matching half of reference/ui/shortcuts.js): keyboard,
 // MIDI, OSC and DMX entries of project.shortcuts drive a parameter path
 // (toggle, momentary, set/trigger, relative or value modes, min/max, invert)
 // or an action path. handleKey changes the project and says which values it
@@ -67,7 +67,7 @@ class ShortcutEngine {
   struct Feedback { std::string device; std::vector<std::uint8_t> bytes; };
   std::vector<Feedback> feedback(json::Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState = {});
   // The same for OSC shortcuts: { address, args: [0..1] }, at most 256 at once
-  // (sendOSCFeedback in src/app.js). forgetOsc: send every value again.
+  // (sendOSCFeedback in the Electron app's app.js). forgetOsc: send every value again.
   std::vector<json::Value> oscFeedback(json::Value& project, const ShortcutSelection& selection, const std::function<bool(const std::string&)>& actionState = {});
   void forgetOsc() { oscSent_.clear(); }
   // OSC: shortcuts whose input.address is `address`; the first argument (clamped

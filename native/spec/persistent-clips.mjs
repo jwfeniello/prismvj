@@ -1,4 +1,4 @@
-// src/persistent-clips.js on the C++ port (engine/src/logic/composition.cpp).
+// reference/persistent-clips.js on the C++ port (engine/src/logic/composition.cpp).
 import { call } from './binding.mjs';
 // Loads the catalog (definitions, blend modes) that createLayer/createClip read.
 import './model.mjs';

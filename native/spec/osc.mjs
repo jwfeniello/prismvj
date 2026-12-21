@@ -1,4 +1,4 @@
-// parseOSC and encodeOSC of electron/main.cjs on the C++ port (engine/src/logic/osc.cpp).
+// parseOSC and encodeOSC of reference/node/osc.cjs on the C++ port (engine/src/logic/osc.cpp).
 import { call, callWith } from './binding.mjs';
 
 export function parseOSC(buffer) {

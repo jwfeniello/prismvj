@@ -1,9 +1,10 @@
 name: Build
 
 # Every push to main and every pull request runs the tests and builds the
-# Windows zip and the Linux tar.gz (kept as workflow artifacts). Pushing a tag
-# such as v0.2.0 also publishes both on the Releases page. The tag must match
-# the version in package.json.
+# Windows zip (kept as a workflow artifact). Pushing a tag such as v0.2.0 also
+# publishes it on the Releases page. The tag must match the version in
+# package.json. Linux builds and tests the engine only: its GPU layer
+# (Vulkan) is not written yet, so there is no Linux app.
 on:
   push:
     branches: [main]
@@ -34,13 +35,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Restore Electron download cache
-        uses: actions/cache@v6
-        with:
-          path: ~\AppData\Local\electron\Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-${{ runner.os }}-
-
       - name: Check the tag matches package.json
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -51,9 +45,8 @@ jobs:
 
       - run: npm ci
 
-      # The native engine (engine/, docs/cpp-port-plan.md). Not shipped yet;
-      # built here so its C++ tests run and npm test can drive the real binary.
-      # Configuring fetches Diligent Core, glslang and SPIRV-Cross. The build
+      # The engine (engine/, docs/cpp-port-plan.md): its C++ tests, then the
+      # Node suites below drive the binary. Configuring fetches Diligent Core, glslang and SPIRV-Cross. The build
       # folder sits in the short runner temp path (MAX_PATH). Hosted runners
       # have no GPU, so the engine renders on WARP.
       - name: Build and test the native engine
@@ -67,10 +60,9 @@ jobs:
           "PRISM_ENGINE_ADAPTER=software" >> $env:GITHUB_ENV
         timeout-minutes: 30
 
-      # The Qt UI (ui/, stage 3): its tests against the engine built above, then
-      # the installed folder (Qt's DLLs, the engine and the catalog beside
-      # prism-ui) through tests/qt-package.test.mjs. Uploaded as a preview; the
-      # release still ships the Electron app.
+      # The app (ui/): its tests against the engine built above, then the
+      # installed folder (Qt's DLLs, the engine and the catalog beside
+      # prism-ui) through tests/qt-package.test.mjs and the launcher test.
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -97,22 +89,11 @@ jobs:
           cmake --install $ui --config Release --prefix $install
           $env:PRISM_UI_PACKAGE = $install
           node --test tests/qt-package.test.mjs tests/launcher.test.mjs
-          if ($LASTEXITCODE) { throw "the packaged Qt UI test failed" }
-          # The release zip: the folder plus the licenses of everything in it.
-          node scripts/package-qt.mjs $install --out release
-          if ($LASTEXITCODE) { throw "packaging the Qt UI failed" }
+          if ($LASTEXITCODE) { throw "the installed app test failed" }
+          "PRISM_UI_PACKAGE=$install" >> $env:GITHUB_ENV
         timeout-minutes: 30
 
-      - name: Upload the Qt UI preview
-        uses: actions/upload-artifact@v7
-        with:
-          name: prism-ui-preview-win-x64
-          path: release/PrismVJ-*-qt-preview-win-x64.zip
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-
-      # The WebGL and UI tests use the runner's installed Chrome with SwiftShader.
+      # The WebGL tests use the runner's installed Chrome with SwiftShader.
       # The step timeouts turn a stuck headless Chrome into a failure instead of a
       # job that waits out the full hour.
       - run: npm test
@@ -139,15 +120,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cd native/spec
           npx --yes node-gyp@11 rebuild
-          Copy-Item build/Release/prism_spec.node ../../electron/native/
+          Copy-Item build/Release/prism_spec.node ../../tests/native/
       - run: npm run test:spec
         timeout-minutes: 5
-
-      - run: npm run test:ui
-        timeout-minutes: 15
-
-      - name: Package
-        run: npm run package
 
       - name: Check for a signing certificate
         id: signing
@@ -158,7 +133,7 @@ jobs:
       # Optional. Add a base64-encoded .pfx as the WINDOWS_SIGNING_CERT secret and
       # its password as WINDOWS_SIGNING_PASSWORD; without them this step is skipped.
       # Certificates kept on a hardware token or a cloud HSM need their own signing step instead.
-      - name: Sign PrismVJ.exe
+      - name: Sign prism-ui.exe and prism-engine.exe
         if: steps.signing.outputs.enabled == 'true'
         env:
           CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
@@ -169,15 +144,18 @@ jobs:
           try {
             $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
             if (-not $signtool) { throw 'signtool.exe not found' }
-            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d PrismVJ release\prismvj\PrismVJ-win32-x64\PrismVJ.exe
+            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d PrismVJ "$env:PRISM_UI_PACKAGE\prism-ui.exe" "$env:PRISM_UI_PACKAGE\prism-engine.exe"
             if ($LASTEXITCODE) { throw "signtool failed with exit code $LASTEXITCODE" }
           } finally {
             Remove-Item $pfx -Force
           }
 
-      # Same as the second half of npm run release: FFmpeg, licenses, zip.
-      - name: Bundle
-        run: node scripts/bundle.mjs
+      # The release zip: the installed folder, ffmpeg and ffprobe in tools/,
+      # and the licenses of everything in it.
+      - name: Package
+        run: |
+          node scripts/package-qt.mjs $env:PRISM_UI_PACKAGE --out release
+          if ($LASTEXITCODE) { throw "packaging failed" }
 
       - name: Upload zip
         uses: actions/upload-artifact@v7
@@ -206,13 +184,12 @@ jobs:
           cmake --build engine/build --parallel -- --keep-going
           ctest --test-dir engine/build --output-on-failure --no-tests=error
 
-      # The client addon uses only Node-API, so a build against Node's headers
-      # loads in the tests the same way the Electron build loads in the app.
+      # The client addon uses only Node-API, so it builds against Node's headers.
       - name: Build the engine client addon
         run: |
           cd native/engine-client
           npx --yes node-gyp@11 rebuild
-          cp build/Release/prism_engine_client.node ../../electron/native/
+          cp build/Release/prism_engine_client.node ../../tests/native/
 
       - name: Drive the engine from Node
         run: node --test tests/engine-process.test.mjs tests/engine-host.test.mjs tests/engine-gpu.test.mjs tests/engine-compositor.test.mjs tests/engine-dmx.test.mjs
@@ -222,112 +199,9 @@ jobs:
           (cd native/spec && npx --yes node-gyp@11 rebuild)
           npm run test:spec
 
-  # Linux x64: builds Ableton Link and NDI for Linux (Spout is Windows-only),
-  # packages the app with a static FFmpeg, and launches the packaged app under
-  # a virtual display before uploading the tar.gz.
-  build-linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # Building Link needs its own asio-standalone submodule as well.
-          submodules: recursive
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Restore Electron download cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-${{ runner.os }}-
-
-      - name: Check the tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2; exit 1; fi
-
-      - uses: ./.github/actions/ffmpeg
-
-      - name: Install the virtual display
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
-
-      - run: npm ci
-
-      - name: Build the native modules (Ableton Link; NDI)
-        run: npm run build:link && npm run build:video
-
-      # The WebGL tests use the runner's Google Chrome with SwiftShader.
-      - run: npm test
-        timeout-minutes: 15
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-
-      - name: Package
-        run: npm run package
-
-      - name: Bundle
-        run: node scripts/bundle.mjs
-
-      # Ubuntu 24.04 restricts the user namespaces Chromium's sandbox uses, and a
-      # CI checkout has no setuid-root chrome-sandbox, so the smoke run goes
-      # without the sandbox (the shipped prismvj.sh makes the same choice). The
-      # runner has no GPU, so WebGL2 renders with SwiftShader.
-      - name: Launch the packaged app
-        timeout-minutes: 5
-        env:
-          ELECTRON_DISABLE_SANDBOX: '1'
-          PRISM_EXPECT_NATIVE: '1'
-          PRISM_SMOKE_SOFTWARE_GL: '1'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/smoke-package.mjs
-
-      - name: Upload tar.gz
-        uses: actions/upload-artifact@v7
-        with:
-          name: PrismVJ-linux-x64
-          path: release/PrismVJ-*-linux-x64.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
-
-  # The Electron end-to-end tests launch the real app. Several depend on the
-  # network (ISF Library), free Pro DJ Link ports and real window timing, which
-  # hosted runners don't guarantee, so a failure here is reported without
-  # blocking the build or the release.
-  desktop-tests:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Restore Electron download cache
-        uses: actions/cache@v6
-        with:
-          path: ~\AppData\Local\electron\Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-${{ runner.os }}-
-
-      - uses: ./.github/actions/ffmpeg
-
-      - run: npm ci
-
-      - run: npm run test:desktop
-        timeout-minutes: 45
-
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-linux]
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -350,4 +224,4 @@ jobs:
             if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
             gh release create "$TAG" --verify-tag --generate-notes --title "PrismVJ $TAG" "${flags[@]}"
           fi
-          gh release upload "$TAG" dist/*.zip dist/*.tar.gz --clobber
+          gh release upload "$TAG" dist/*.zip --clobber

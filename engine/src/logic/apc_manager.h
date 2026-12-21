@@ -1,4 +1,4 @@
-// Native MIDI controller support: a port of src/controllers/manager.js
+// Native MIDI controller support: a port of reference/controllers/manager.js
 // (docs/cpp-port-plan.md, milestone 2C). Finds connected APC40/APC20
 // controllers, puts them in host mode, maps their controls onto PrismVJ
 // actions and keeps their LEDs mirroring the clip bank. Everything it reads

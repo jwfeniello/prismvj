@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { GifPlayback } from '../src/gif-playback.js';
+import { GifPlayback } from '../reference/gif-playback.js';
 import { sourceFile } from './src-server.mjs';
 import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
@@ -39,11 +39,11 @@ let bridge = null;
 before(async () => {
   if (!browserAvailable) return;
   if (NATIVE) bridge = await startNativeBridge();
-  const engineSource = await readFile(new URL(NATIVE ? './native-engine-shim.js' : '../src/engine.js', import.meta.url));
-  const blendSource = await readFile(new URL('../src/blends.js', import.meta.url));
-  const gifSource = await readFile(new URL('../src/gif-playback.js', import.meta.url));
-  const modelSource = await readFile(new URL('../src/model.js', import.meta.url));
-  const dashboardSource = await readFile(new URL('../src/dashboard.js', import.meta.url));
+  const engineSource = await readFile(new URL(NATIVE ? './native-engine-shim.js' : '../reference/engine.js', import.meta.url));
+  const blendSource = await readFile(new URL('../reference/blends.js', import.meta.url));
+  const gifSource = await readFile(new URL('../reference/gif-playback.js', import.meta.url));
+  const modelSource = await readFile(new URL('../reference/model.js', import.meta.url));
+  const dashboardSource = await readFile(new URL('../reference/dashboard.js', import.meta.url));
   const videoFixtures = new Map([
     ['/fixture.webm', await readFile(new URL('./engine-fixture.webm', import.meta.url))],
     ['/alpha-fixture.webm', await readFile(new URL('./engine-alpha-fixture.webm', import.meta.url))],

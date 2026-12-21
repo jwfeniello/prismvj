@@ -1,5 +1,5 @@
 // The few CanvasRenderingContext2D calls the output test card and overlays
-// use (src/output/mapper.js drawTestCard/drawOverlay), on Direct2D and
+// use (reference/output/mapper.js drawTestCard/drawOverlay), on Direct2D and
 // DirectWrite. Pixels come out premultiplied RGBA, top row first, like a canvas
 // uploaded with UNPACK_PREMULTIPLY_ALPHA. Other platforms get a canvas that
 // draws nothing until a portable rasteriser arrives.

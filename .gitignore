@@ -1,18 +1,14 @@
 node_modules/
-dist/
 release/
 test-results/
-playwright-report/
 docs/manual*.txt
 *.log
-native/link/build/
-electron/native/stale-*.node
-native/video/build/
 engine/build/
 native/engine-client/build/
 native/spec/build/
-electron/native/prism_spec.node
+# Built by node scripts/build-native.mjs (or copied in by CI). The Windows
+# engine client is checked in.
+tests/native/prism_spec.node
+tests/native/stale-*.node
+dist/
 *.stackdump
-# Native builds for other platforms come from CI (npm run build:link / build:video)
-electron/native/linux-*/
-electron/native/darwin-*/

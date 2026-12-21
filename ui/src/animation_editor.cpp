@@ -27,7 +27,7 @@ QString text(const json::Value* v) { return v && v->isString() ? QString::fromSt
 double number(const json::Value* v, double fallback) { return v && v->isNumber() ? v->asNumber() : fallback; }
 bool flag(const json::Value* v) { return v && v->isBool() && v->asBool(); }
 const double kBpmSpeeds[] = {0, 0.125, 0.25, 0.5, 1, 2, 4, 8, 16};
-// FFT_BANDS of src/animation.js.
+// FFT_BANDS of reference/animation.js.
 const std::pair<double, double> kBands[] = {{0, 0.3}, {0.3, 0.7}, {0.7, 1}};
 QString speedLabel(double value) { return value == 0 ? QStringLiteral("0") : value < 1 ? QStringLiteral("1/%1").arg(std::lround(1 / value)) : QStringLiteral("%1×").arg(value); }
 QDoubleSpinBox* spin(QWidget* parent, double min, double max, int decimals, double step) {

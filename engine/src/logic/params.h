@@ -1,4 +1,4 @@
-// Parameter addressing (a port of src/params.js): a path names one
+// Parameter addressing (a port of reference/params.js): a path names one
 // controllable value,
 //   composition/<key>             layer/<layerId>/<key>
 //   group/<groupId>/<key>         clip/<clipId>/<key>

@@ -8,7 +8,7 @@ import { load } from './impl.mjs';
 
 const { parseISF, parseSizeExpression, evaluateSize, isfKind } = await load('fx/isf.js');
 
-const { scanISFFolder } = createRequire(import.meta.url)('../electron/isf-library.cjs');
+const { scanISFFolder } = createRequire(import.meta.url)('../reference/node/isf-library.cjs');
 const isf = (header, body = 'void main() { gl_FragColor = vec4(1.0); }') => `/*${typeof header === 'string' ? header : JSON.stringify(header)}*/\n${body}`;
 const image = { NAME: 'inputImage', TYPE: 'image' };
 const userCode = definition => definition.isf.program.fragment.split('#define ISF_PRISMVJ 1')[1];

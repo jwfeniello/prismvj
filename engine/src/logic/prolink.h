@@ -1,5 +1,5 @@
 // Pro DJ Link packets (docs/cpp-port-plan.md, milestone 2B): ports of the
-// packet half of electron/prolink.cjs. UDP announce/beat/position/status
+// packet half of reference/node/prolink.cjs. UDP announce/beat/position/status
 // parsing, our announce packet, the database server's message encoding and
 // decoding, the track fields of a metadata menu and the interface choice. The
 // network client (sockets, timers, lookups) comes with the engine's clock

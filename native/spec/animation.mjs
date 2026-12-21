@@ -1,4 +1,4 @@
-// src/animation.js on the C++ port (engine/src/logic/animation.cpp). The
+// reference/animation.js on the C++ port (engine/src/logic/animation.cpp). The
 // Animator keeps state per animation object, as the original's WeakMap does:
 // each object gets an id here and its state lives in C++.
 import { call } from './binding.mjs';

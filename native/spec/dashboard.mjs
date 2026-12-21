@@ -1,4 +1,4 @@
-// src/dashboard.js on the C++ port (normalizeDashboard in model.cpp, the dial
+// reference/dashboard.js on the C++ port (normalizeDashboard in model.cpp, the dial
 // operations in animation.cpp). Dial edits change the target in place.
 import { call } from './binding.mjs';
 import { mergeProject } from './merge.mjs';

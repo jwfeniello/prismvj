@@ -68,7 +68,7 @@ QStringList qargs(const std::vector<std::string>& args) {
 }
 }  // namespace
 
-// discoverExecutable() of electron/media-converter.cjs: PRISM_<NAME>_PATH,
+// discoverExecutable() of reference/node/media-converter.cjs: PRISM_<NAME>_PATH,
 // ffprobe beside PRISM_FFMPEG_PATH, the app's tools folder, C:\ffmpeg\bin, PATH.
 QString ConverterPanel::findTool(const QString& name) {
   const QString file = name + QStringLiteral(".exe");

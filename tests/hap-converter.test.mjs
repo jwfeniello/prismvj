@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createHapConverter, normalizeSettings, resolveFormat, filterChain, outputPath, outputSize } = require('../electron/hap-converter.cjs');
+const { createHapConverter, normalizeSettings, resolveFormat, filterChain, outputPath, outputSize } = require('../reference/node/hap-converter.cjs');
 const ffmpeg = [process.env.PRISM_FFMPEG_PATH, 'C:/ffmpeg/bin/ffmpeg.exe', 'ffmpeg'].find(candidate => candidate && spawnSync(candidate, ['-version']).status === 0);
 const ffprobe = ffmpeg && ffmpeg.replace(/ffmpeg(\.exe)?$/i, match => match.replace('ffmpeg', 'ffprobe'));
 const make = (args) => { const result = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]); if (result.status !== 0) throw new Error(String(result.stderr)); };

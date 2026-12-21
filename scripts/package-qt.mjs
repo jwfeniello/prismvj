@@ -1,13 +1,15 @@
-// The Qt UI release zip (docs/cpp-port-plan.md, milestone 3C): takes a folder
-// from `cmake --install` of ui/ (prism-ui, Qt's DLLs, prism-engine, the
-// catalog), adds the licenses of everything in it and writes
-// PrismVJ-<version>-qt-preview-win-x64.zip.
+// The Windows release zip (docs/cpp-port-plan.md, milestone 3C): takes a
+// folder from `cmake --install` of ui/ (prism-ui, Qt's DLLs, prism-engine,
+// the catalog), adds ffmpeg and ffprobe in tools/ (the converter and the
+// image-sequence import run them) and the licenses of everything in it, and
+// writes PrismVJ-<version>-win-x64.zip.
 //
-//   node scripts/package-qt.mjs <install folder> [--out <folder>] [--diligent <DiligentCore source>] [--ffmpeg <FFmpeg folder>]
+//   node scripts/package-qt.mjs <install folder> [--out <folder>] [--diligent <DiligentCore source>] [--ffmpeg <FFmpeg folder>] [--tools <folder with ffmpeg and ffprobe>]
 //
 // The DiligentCore source defaults to PRISM_DILIGENT_DIR, then the engine
-// build's _deps/diligentcore-src next to PRISM_ENGINE_PATH. On CI a missing
-// license is an error.
+// build's _deps/diligentcore-src next to PRISM_ENGINE_PATH. The tools default
+// to the folder of PRISM_FFMPEG_PATH. On CI a missing license or missing
+// tools are an error.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -19,6 +21,7 @@ const option = name => { const at = args.indexOf(name); return at >= 0 ? args.sp
 const out = path.resolve(option('--out') || path.join(root, 'release'));
 const diligentArg = option('--diligent');
 const ffmpegArg = option('--ffmpeg');
+const toolsArg = option('--tools');
 const folder = args[0] && path.resolve(args[0]);
 const strict = Boolean(process.env.CI) && !['0', 'false'].includes(String(process.env.CI).toLowerCase());
 const missing = message => { if (strict) throw new Error(message); console.warn(`warning: ${message}`); };
@@ -49,6 +52,21 @@ if (readdirSync(folder).some(file => /^avcodec-\d+\.dll$/i.test(file))) {
   if (ffmpeg) copy(path.join(ffmpeg, 'LICENSE.txt'), 'FFmpeg-LICENSE.txt');
   else missing('The engine uses FFmpeg but its LICENSE.txt was not found (pass --ffmpeg or set PRISM_FFMPEG_DIR).');
 }
+// ffmpeg and ffprobe (with any DLLs beside them) in tools/, where the app looks
+// first, and FFmpeg's license from beside them or the folder above.
+const toolsSource = [toolsArg, process.env.PRISM_FFMPEG_PATH && path.dirname(process.env.PRISM_FFMPEG_PATH)].filter(Boolean)
+  .find(dir => existsSync(path.join(dir, 'ffmpeg.exe')) && existsSync(path.join(dir, 'ffprobe.exe')));
+const tools = path.join(folder, 'tools');
+rmSync(tools, { recursive: true, force: true });
+if (!toolsSource) missing('ffmpeg.exe and ffprobe.exe not found (pass --tools or set PRISM_FFMPEG_PATH); the zip has no tools folder.');
+else {
+  mkdirSync(tools, { recursive: true });
+  for (const file of readdirSync(toolsSource))
+    if (/^(ffmpeg|ffprobe)\.exe$/i.test(file) || /\.dll$/i.test(file)) copyFileSync(path.join(toolsSource, file), path.join(tools, file));
+  const license = [path.join(toolsSource, 'LICENSE.txt'), path.join(toolsSource, '..', 'LICENSE.txt'), path.join(toolsSource, '..', 'LICENSE')].find(existsSync);
+  if (license) copyFileSync(license, path.join(licenses, 'FFmpeg-LICENSE.txt'));
+  else missing(`No FFmpeg license found beside ${toolsSource}.`);
+}
 // The engine's GPU layer: Diligent Core and the third-party code it builds in.
 const engine = process.env.PRISM_ENGINE_PATH ? path.dirname(process.env.PRISM_ENGINE_PATH) : null;
 const diligent = [diligentArg, process.env.PRISM_DILIGENT_DIR, engine && path.join(engine, '_deps', 'diligentcore-src'), engine && path.join(engine, '..', '_deps', 'diligentcore-src')]
@@ -62,7 +80,7 @@ else {
 }
 
 mkdirSync(out, { recursive: true });
-const name = `PrismVJ-${version}-qt-preview-win-x64`;
+const name = `PrismVJ-${version}-win-x64`;
 const zip = path.join(out, `${name}.zip`);
 rmSync(zip, { force: true });
 // Windows 10+ ships bsdtar, which writes zip archives with -a.
@@ -70,6 +88,6 @@ const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.
 const result = spawnSync(tar, ['-a', '-c', '-f', zip, '-C', folder, '.'], { stdio: 'inherit' });
 if (result.status !== 0) throw new Error(`tar failed with exit code ${result.status}`);
 const listing = spawnSync(tar, ['-t', '-f', zip], { encoding: 'utf8' }).stdout.split(/\r?\n/).map(entry => entry.replace(/^\.\//, ''));
-for (const required of ['prism-ui.exe', 'prism-engine.exe', 'catalog/fx-catalog.json', 'licenses/PrismVJ-LICENSE.txt', 'licenses/Qt-NOTICE.txt'])
+for (const required of ['prism-ui.exe', 'prism-engine.exe', 'catalog/fx-catalog.json', 'licenses/PrismVJ-LICENSE.txt', 'licenses/Qt-NOTICE.txt', ...(toolsSource ? ['tools/ffmpeg.exe', 'tools/ffprobe.exe'] : [])])
   if (!listing.includes(required)) throw new Error(`${required} is missing from ${zip}.`);
 console.log(`Wrote ${zip} (${(statSync(zip).size / 1048576).toFixed(0)} MB, ${listing.filter(Boolean).length} entries)`);

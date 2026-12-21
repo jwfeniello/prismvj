@@ -1,6 +1,8 @@
 # Engine protocol (draft, version 0)
 
-This is the protocol between the Electron UI and the native engine process (`prism-engine`) for stage 1 of the [C++ port plan](cpp-port-plan.md). `engine/` implements the framing, the handshake, the status block and part of test mode (see the [engine README](../engine/README.md) for what exists). Version 0 means it may change without notice; version 1 is frozen when milestone 1A ships.
+This is the protocol between the UI and the native engine process (`prism-engine`) for stage 1 of the [C++ port plan](cpp-port-plan.md). `engine/` implements the framing, the handshake, the status block and part of test mode (see the [engine README](../engine/README.md) for what exists). Version 0 means it may change without notice; version 1 is frozen when milestone 1A ships.
+
+The protocol was written while the Electron app was the client. prism-ui (`ui/src/engine_connection.cpp`) now starts and drives the engine; where this page says Electron main or the editor, read prism-ui.
 
 In stage 1 the UI owns the project and the transport clock; the engine renders, decodes, plays audio and drives every output. Stage 2 reverses the direction of project patches (see the plan, section 6).
 
@@ -64,7 +66,7 @@ A different protocol number on either side closes the connection with an `error`
 | 1 | `hello` | see above | First message |
 | 2 | `project.load` | `{ "project": <serializeProject output> }` | Media as absolute paths; session URLs are dropped. Also sent after an engine restart. |
 | 3 | `project.patch` | `{ "base": <revision>, "revision": <n>, "ops": [op...] }` | At most one per UI frame. The operations apply in order, all or none (`json::applyPatch`). A patch whose `base` is not the engine's current revision (`stale-base:<base>`), or with a path that names nothing (`patch-path:<path>`), fails and the engine sends `project.resync`. Replies `{ revision }`. `project.load` takes an optional `"revision"` (default 0) and replies with it |
-| 4 | `fx.define` | `{ "definitions": [entry...] }` | Imported ISF shaders as catalog entries (the shape of `engine/catalog/fx-catalog.json`: `{ id, name, category, kind: "isf", params, isf: { kind, program, passes, uniforms, images, assets } }`), translated by `src/fx/isf.js` or its port `src/logic/isf_parse.cpp` (`isf::catalogEntry`). Ids must start with `isf:`; ISF effects, generators and transitions join the catalog, replacing an earlier import with the same id, and stay across device resets. A transition is used as a `blend`, `transitionMode` or `crossfaderBlend` with its id. Replies `{ defined: [{ id, kind }], refused: [{ id, error }] }` |
+| 4 | `fx.define` | `{ "definitions": [entry...] }` | Imported ISF shaders as catalog entries (the shape of `engine/catalog/fx-catalog.json`: `{ id, name, category, kind: "isf", params, isf: { kind, program, passes, uniforms, images, assets } }`), translated by `reference/fx/isf.js` or its port `src/logic/isf_parse.cpp` (`isf::catalogEntry`). Ids must start with `isf:`; ISF effects, generators and transitions join the catalog, replacing an earlier import with the same id, and stay across device resets. A transition is used as a `blend`, `transitionMode` or `crossfaderBlend` with its id. Replies `{ defined: [{ id, kind }], refused: [{ id, error }] }` |
 | 5 | `fx.remove` | `{ "ids": [...] }` | Drops definitions `fx.define` added; replies `{ removed: [...] }` |
 | 6 | `transport.frame` | see below | Every UI frame |
 | 7 | `view.preview` | `{ "project": <project> \| null, "frame": <transport.frame body> }` | Preview monitor; `null` stops it |
@@ -86,7 +88,7 @@ A different protocol number on either side closes the connection with an `error`
 | 24 | `spectrum.subscribe` | `{ "sources": [{ "source", "id" }...] }` | Which spectra the status block carries, replacing the earlier list; at most 64. `source` is `composition`, `group`, `layer` or `clip` (`external` is silent until audio input exists), `id` the group, layer or clip. Replies `{ count }`. `test.state` has them under `audio.spectra`, with `audio.levels` (low, middle, high, all: the shaders' `uAudio`) |
 | 25 | `monitor.release` | `{ "slot" }` | The UI released a shared monitor slot (`allReferencesReleased`); the engine may rewrite it |
 | 26 | `dmx.input` | `{ "enabled"?, "protocol"?, "port"?, "bindAddress"?, "universes"?, "maxPacketsPerSecond"?, "pollReply"?, "reuseAddr"?, "multicast"? }` | Starts or restarts Art-Net / sACN input (DMX Shortcuts) with `DmxReceiver`'s options and checks; `enabled: false` stops it. Replies `{ active, protocol, port }` (the bound port, useful with port 0). Changed frames arrive as `dmx.input` events, ArtPolls as `dmx.poll` (answered with ArtPollReply when `pollReply` is set); `test.state` carries `dmxInput: { active, received, rejected, ignored, emitted }` |
-| 27 | `prolink.start` | `{ "number"?, "name"?, "ports"?, "bindAddress"?, "lookups"?, "interfaces"? }` | Joins the Pro DJ Link network as a virtual CDJ (`ProLink` in `electron/prolink.cjs`, `src/logic/prolink_client.cpp`): follows players, beats and CDJ-3000 playheads and reads track names from the players' database servers. Replies with the first snapshot. `interfaces` (`[[name, entries]...]`, as `Object.entries(os.networkInterfaces())`) replaces the system list, for tests |
+| 27 | `prolink.start` | `{ "number"?, "name"?, "ports"?, "bindAddress"?, "lookups"?, "interfaces"? }` | Joins the Pro DJ Link network as a virtual CDJ (`ProLink` in `reference/node/prolink.cjs`, `src/logic/prolink_client.cpp`): follows players, beats and CDJ-3000 playheads and reads track names from the players' database servers. Replies with the first snapshot. `interfaces` (`[[name, entries]...]`, as `Object.entries(os.networkInterfaces())`) replaces the system list, for tests |
 | 28 | `prolink.stop` | `{}` | Replies `{ running: false }` |
 | 29 | `prolink.state` | `{}` | Replies with a snapshot now (positions extrapolated) |
 | 30 | `osc.input` | `{ "enabled"?, "port"? (7000; 0 picks one), "bindAddress"? }` | An OSC receiver (`src/logic/osc_input.cpp`, the `parseOSC` port): every message, immediate bundles unpacked, arrives as an `osc.message` event; malformed packets are dropped. Replies `{ active, port }`; `enabled: false` stops it |
@@ -105,7 +107,7 @@ A different protocol number on either side closes the connection with an `error`
 { "op": "move",   "path": "layers/<layerId>", "index": 0 }
 ```
 
-Paths name arrays of identified objects (decks, layers, groups, clips by deck and slot, effects, screens, slices) by id, not by index, so a patch applies to the same object even if another one moved. Properties use the names in `src/model.js`.
+Paths name arrays of identified objects (decks, layers, groups, clips by deck and slot, effects, screens, slices) by id, not by index, so a patch applies to the same object even if another one moved. Properties use the names in `reference/model.js`.
 
 ### `transport.frame`
 
@@ -196,7 +198,7 @@ The `effect` component runs one catalog shader effect the way `tests/fx-effects.
 
 `test.renderAudio` `{ "frames" }` (default 4800, at most 480000) renders the next frames of the mix offline, after `test.render` set the voices, and replies `{ sampleRate, frames, samples, master, layers, voices }`: `samples` is base64 float32 interleaved L R, `master` and each layer `{ peak: [l, r], rms: [l, r] }` over that block. It fails while the audio device is on. With `input` (base64 float32 interleaved L R) it instead runs that signal through an effect chain of its own: `steps` is a list of stored effect lists (or `{ effects, bpm }`) given to the chain in turn, the last one in force for the render; the reply is `{ samples, latency, active }`.
 
-The `isf` component runs one frame of an ISF definition (as `src/fx/isf.js` parses it) on the engine's ISF host: `{ "component": "isf", "definition", "instance"?, "params", "time", "progress", "input"?, "end"?, "audio"?: { "wave", "fft" }, "width", "height" }`. `instance` keeps buffers and `FRAMEINDEX` across requests; `input` and `end` are `{ "color": [r, g, b, a] }` or `{ "width", "height", "pixels" }`. The reply is `{ "pixels" | null, "errors" }`.
+The `isf` component runs one frame of an ISF definition (as `reference/fx/isf.js` parses it) on the engine's ISF host: `{ "component": "isf", "definition", "instance"?, "params", "time", "progress", "input"?, "end"?, "audio"?: { "wave", "fft" }, "width", "height" }`. `instance` keeps buffers and `FRAMEINDEX` across requests; `input` and `end` are `{ "color": [r, g, b, a] }` or `{ "width", "height", "pixels" }`. The reply is `{ "pixels" | null, "errors" }`.
 
 With `"monitor": true` the reply also carries `"monitor": { "slot", "handle", "width", "height", "format": "rgba", "ms" }`: the frame was copied into shared slot `slot` and `handle` (hex) is valid in the `--parent` process. When `share.config` has enabled Spout, the frame is also sent to Spout and the reply carries `"spout": { "sent", "ms" }`. Until the compositor exists these stand in for the program output.
 

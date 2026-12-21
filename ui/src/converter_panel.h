@@ -2,7 +2,7 @@
 // converter window: files are probed with ffprobe, checked for real
 // transparency, and encoded to HAP / HAP Alpha / HAP Q by ffmpeg, two at a
 // time, with progress. Arguments come from engine/src/logic/hap_convert.cpp,
-// the port of electron/hap-converter.cjs.
+// the port of reference/node/hap-converter.cjs.
 #pragma once
 
 #include <QImage>

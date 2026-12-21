@@ -1,5 +1,5 @@
 // The compositor (docs/cpp-port-plan.md, milestone 1B): a port of
-// LiveEngine.render() in src/engine.js. It keeps the same targets, passes and
+// LiveEngine.render() in reference/engine.js. It keeps the same targets, passes and
 // order, so its output matches the WebGL engine pixel for pixel on the same
 // GPU. Everything is premultiplied RGBA8, rows in WebGL order.
 //

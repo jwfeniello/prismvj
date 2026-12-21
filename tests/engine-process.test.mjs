@@ -1,5 +1,5 @@
 // Starts the native engine (engine/, docs/engine-protocol.md) and speaks the
-// control protocol to it over its pipe, as the Electron preload will.
+// control protocol to it over its pipe, as the app's UI does.
 // Skipped until the engine is built: set PRISM_ENGINE_PATH, or build it into
 // engine/build (cmake -S engine -B engine/build -G Ninja && cmake --build engine/build).
 import test from 'node:test';
@@ -94,7 +94,7 @@ test('the engine answers the handshake, test requests and unimplemented commands
     pipe.end();
     await pipe.closed;
 
-    // The engine keeps running for the next client, like after an Electron reload.
+    // The engine keeps running for the next client, like after a UI restart.
     const second = client(address);
     await second.ready;
     second.send(1, { protocol: 0 });

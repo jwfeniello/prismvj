@@ -1,4 +1,4 @@
-// PrismLTCDecoder (public/ltc-worklet.js) on the C++ port
+// PrismLTCDecoder (reference/ltc-worklet.js) on the C++ port
 // (engine/src/logic/smpte.cpp). Samples cross as raw Float32 bytes.
 import { callWith, call } from './binding.mjs';
 

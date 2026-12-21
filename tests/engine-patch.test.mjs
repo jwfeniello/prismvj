@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { compositionCases } from '../scripts/composition-cases.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary, EVENTS } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary, EVENTS } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';
 const W = 64, H = 36;

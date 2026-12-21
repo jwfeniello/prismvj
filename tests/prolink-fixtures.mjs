@@ -4,7 +4,7 @@
 import net from 'node:net';
 import { createRequire } from 'node:module';
 
-const js = createRequire(import.meta.url)('../electron/prolink.cjs');
+const js = createRequire(import.meta.url)('../reference/node/prolink.cjs');
 
 export function packet(type, length, fill) { const buffer = Buffer.alloc(length); js.HEADER.copy(buffer, 0); buffer[0x0a] = type; fill(buffer); return buffer; }
 export const pitchBytes = (buffer, offset, percent) => { const value = Math.round(0x100000 + percent / 100 * 0x100000); buffer[offset] = value >> 16 & 255; buffer[offset + 1] = value >> 8 & 255; buffer[offset + 2] = value & 255; };

@@ -54,7 +54,7 @@ The manual gives no exact transfer curve for Burn, Dodge, HardLight, Multiply, S
 
 ## Defined implementation choices and limits
 
-These are functional implementations of the manual's descriptions. The PDF does not supply the original shader source, exact animation curves, random seeds, tile counts, displacement amplitude, camera projection, or switching-frequency range. Those details are explicit choices in `src/blends.js`; pixel-identical compatibility with Resolume 4 has not been established. In particular, the manual does not specify the luma-key threshold direction or a mathematical formula for Subtract, so the directions and formula above state the chosen interpretation.
+These are functional implementations of the manual's descriptions. The PDF does not supply the original shader source, exact animation curves, random seeds, tile counts, displacement amplitude, camera projection, or switching-frequency range. Those details are explicit choices in `reference/blends.js`; pixel-identical compatibility with Resolume 4 has not been established. In particular, the manual does not specify the luma-key threshold direction or a mathematical formula for Subtract, so the directions and formula above state the chosen interpretation.
 
 Luminance uses RGB weights 0.2126, 0.7152, and 0.0722. Spatial sampling outside a moving panel is transparent; during a clip transition, the composition underneath can show through. Applying a spatial blend to a layer also moves the accumulated input itself. Displace clamps its displaced input coordinates at the edge. Cube, panel rotations, and MultiTask use perspective rays. Static uses the rendering clock; Parts and tile ordering stay deterministic for the same progress.
 

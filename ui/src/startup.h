@@ -1,4 +1,4 @@
-// Startup rules (tests/startup.test.mjs, electron/startup.cjs): test and
+// Startup rules (the Electron app's startup.test.mjs and startup.cjs): test and
 // debugging launches stay hidden and never block on a dialog; logs go under
 // the profile (or PRISM_TEST_DATA).
 #pragma once

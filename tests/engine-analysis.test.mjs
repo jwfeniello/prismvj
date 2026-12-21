@@ -11,7 +11,7 @@ import path from 'node:path';
 import { decodesSound, floats, tones, writeWav } from './audio-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';
 let host = null, usable = false, folder = null;
@@ -66,7 +66,7 @@ test('bands match the Web Audio analyser, from every tap', { skip, timeout: 6000
 
 test('shaders and ISF audio inputs react to the composition', { skip, timeout: 60000 }, async t => {
   if (!usable) return t.skip(unusable);
-  const { parseISF } = await import('../src/fx/isf.js');
+  const { parseISF } = await import('../reference/fx/isf.js');
   const { definition } = parseISF('/*{ "INPUTS": [{ "NAME": "fft", "TYPE": "audioFFT" }, { "NAME": "wave", "TYPE": "audio" }] }*/\nvoid main() { float wobble = 0.0; for (int i = 0; i < 16; i++) wobble = max(wobble, abs(IMG_NORM_PIXEL(wave, vec2(float(i) / 16.0, 0.5)).r - 0.5)); gl_FragColor = vec4(IMG_NORM_PIXEL(fft, vec2(0.0085, 0.5)).r, wobble * 4.0, 0.0, 1.0); }', { fileName: 'Ears.fs' });
   await host.request('fx.define', { definitions: [{ id: definition.id, name: 'Ears', category: 'ISF', kind: 'isf', params: [], isf: { ...definition.isf, assets: null } }] });
   const file = await writeWav(path.join(folder, 'loud.wav'), 4, tones([100, 0.5]));

@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const catalog = JSON.parse(await readFile(new URL('../engine/catalog/fx-catalog.json', import.meta.url), 'utf8'));
 

@@ -1,4 +1,4 @@
-// src/controls.js on the C++ port (engine/src/logic/controls.cpp). The port
+// reference/controls.js on the C++ port (engine/src/logic/controls.cpp). The port
 // changes the project and lists what to do through the context (trigger,
 // select, stop, release, seek); those run here, in order, with the caller's
 // callbacks and transport.

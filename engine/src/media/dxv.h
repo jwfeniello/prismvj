@@ -1,4 +1,4 @@
-// Resolume DXV frames to DXT/BC blocks (port of src/gpu-video/dxv.js, after
+// Resolume DXV frames to DXT/BC blocks (port of reference/gpu-video/dxv.js, after
 // FFmpeg's dxv.c; LGPL-2.1-or-later, see dxv.cpp).
 #pragma once
 

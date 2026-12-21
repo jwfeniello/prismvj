@@ -1,5 +1,5 @@
 // The stage of the Advanced Output editor (milestone 3B), the Qt counterpart of
-// the stage in src/output/editor.js: the composition (Input Selection) or the
+// the stage in the Electron app's output/editor.js: the composition (Input Selection) or the
 // selected screen (Output Transformation) with every slice and mask outlined.
 // Transform mode scales, rotates and moves the selection, one item or several
 // in a shared frame; Edit points mode moves corner pins, warp points, polygon

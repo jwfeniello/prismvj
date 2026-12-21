@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createRequire } from 'node:module';
 
-// Renders ISF shaders through the real runtime (src/fx/isf-runtime.js) on
+// Renders ISF shaders through the real runtime (reference/fx/isf-runtime.js) on
 // SwiftShader WebGL2 and checks pixels of the premultiplied output. With
 // PRISM_TEST_ENGINE=native the same cases run on the native engine's ISF host
 // (engine/src/core/isf.cpp) through test.renderComponent instead.
@@ -16,21 +16,21 @@ let browser;
 let server;
 let baseURL;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const nativeBinary = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs').resolveEngineBinary({ resourcesPath: null }) : null;
+const nativeBinary = NATIVE ? createRequire(import.meta.url)('./engine-host.cjs').resolveEngineBinary({ resourcesPath: null }) : null;
 const browserAvailable = NATIVE ? !!nativeBinary : existsSync(chrome);
 const SIZE = 8;
 
 before(async () => {
   if (!browserAvailable) return;
   if (NATIVE) {
-    const { EngineHost } = createRequire(import.meta.url)('../electron/engine-host.cjs');
+    const { EngineHost } = createRequire(import.meta.url)('./engine-host.cjs');
     host = new EngineHost({ binary: nativeBinary, testMode: true });
     await host.start();
     return;
   }
   const files = new Map([
-    ['/isf.js', await readFile(new URL('../src/fx/isf.js', import.meta.url))],
-    ['/isf-runtime.js', await readFile(new URL('../src/fx/isf-runtime.js', import.meta.url))],
+    ['/isf.js', await readFile(new URL('../reference/fx/isf.js', import.meta.url))],
+    ['/isf-runtime.js', await readFile(new URL('../reference/fx/isf-runtime.js', import.meta.url))],
   ]);
   server = createServer((request, response) => {
     const file = files.get(request.url);
@@ -51,7 +51,7 @@ after(async () => {
 // Returns { kind, warnings, errors, frames: [{ pixels: { 'x,y': [r,g,b,a] } | null }] }.
 let instances = 0;
 async function renderNative(text, { vertex = '', frames = [{}], size = SIZE, assets = null } = {}) {
-  const { parseISF } = await import('../src/fx/isf.js');
+  const { parseISF } = await import('../reference/fx/isf.js');
   const { definition, kind, warnings } = parseISF(text, { fileName: 'fixture.fs', vertex, assets });
   const instance = `case-${++instances}`, errors = [], results = [];
   for (const frame of frames) {
@@ -262,7 +262,7 @@ test('ISF imported images come from the bundled data: URLs, top row up', { skip:
 });
 
 test('built-in Stop Motion, Delay RGB and Freeze keep frame history', { skip: !browserAvailable }, async () => {
-  const { MANUAL_ISF_EFFECTS } = await import('../src/fx/manual-effects.js');
+  const { MANUAL_ISF_EFFECTS } = await import('../reference/fx/manual-effects.js');
   const text = id => MANUAL_ISF_EFFECTS.find(effect => effect.id === id).text;
   const red = [1, 0, 0, 1], green = [0, 1, 0, 1], blue = [0, 0, 1, 1];
   const stop = await render(text('stop-motion'), { frames: [{ input: red, params: { hold: 2 } }, { input: green, params: { hold: 2 } }, { input: blue, params: { hold: 2 } }] });

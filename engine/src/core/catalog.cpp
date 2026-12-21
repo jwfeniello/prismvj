@@ -105,7 +105,7 @@ Catalog Catalog::load(const std::string& path) {
   for (const auto& [name, value] : member(root, "compositor").asObject()) {
     if (value.isString()) catalog.passes_[name] = value.asString();
   }
-  // The HAP/DXV plane combiner (src/gpu-video/gl.js).
+  // The HAP/DXV plane combiner (reference/gpu-video/gl.js).
   if (const json::Value* video = root.find("gpuVideo"); video && video->find("fragment")) catalog.passes_["gpuVideo"] = text(*video, "fragment");
   for (const auto& mode : member(blends, "modes").asArray()) {
     const json::Value* supported = mode.find("supported");
@@ -113,7 +113,7 @@ Catalog Catalog::load(const std::string& path) {
     const std::string id = text(mode, "id");
     if (id == "normal") catalog.normalIndex_ = index;
     if (!supported || !supported->isBool() || !supported->asBool()) continue;
-    // Same order as src/blends.js: label first, then id; later entries win.
+    // Same order as reference/blends.js: label first, then id; later entries win.
     catalog.blendAliases_[normalizeName(text(mode, "label"))] = index;
     catalog.blendAliases_[normalizeName(id)] = index;
   }

@@ -1,4 +1,4 @@
-// Resolume DXV texture decompression: a port of src/gpu-video/dxv.js, itself
+// Resolume DXV texture decompression: a port of reference/gpu-video/dxv.js, itself
 // ported from FFmpeg's libavcodec/dxv.c and lzf.c:
 //   Copyright (C) 2015 Vittorio Giovara <vittorio.giovara@gmail.com>
 //   Copyright (C) 2018 Paul B Mahol

@@ -1676,7 +1676,7 @@ QString MainWindow::shortcutTarget(QWidget* widget, const QPoint& at) const {
   return {};
 }
 
-// runAction of src/app.js. `pressed` ends what plays only while held.
+// runAction of the Electron app's app.js. `pressed` ends what plays only while held.
 void MainWindow::runAction(const std::string& path, bool pressed) {
   const QStringList parts = QString::fromStdString(path).split(QLatin1Char('/'));
   if (parts.size() < 3 || parts[0] != QLatin1String("action")) return;

@@ -1,6 +1,6 @@
 # OSC input compatibility
 
-The address reference is the supplied Resolume 4 manual, PDF pages 43–48, extracted in [manual-layout.txt](manual-layout.txt). `src/controls.js` dispatches decoded OSC messages; the desktop host owns UDP input. This is an implemented subset of the reference, not full Resolume protocol compatibility.
+The address reference is the supplied Resolume 4 manual, PDF pages 43–48, extracted in [manual-layout.txt](manual-layout.txt). `reference/controls.js` dispatches decoded OSC messages; the desktop host owns UDP input. This is an implemented subset of the reference, not full Resolume protocol compatibility.
 
 Addresses and indices are case sensitive. Layers and clip slots are numbered from **1**; layer 1 is the bottom layer. Clip slots and tracks refer to the currently selected deck. Selecting a different deck does not stop clips already playing.
 

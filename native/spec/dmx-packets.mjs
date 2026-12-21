@@ -1,4 +1,4 @@
-// The codec half of electron/dmx-network.cjs on the C++ port
+// The codec half of reference/node/dmx-network.cjs on the C++ port
 // (engine/src/output/dmx_packets.cpp). Packets come back as Buffers.
 import { call, callWith } from './binding.mjs';
 

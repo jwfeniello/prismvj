@@ -1,5 +1,5 @@
 // Track triggers (docs/cpp-port-plan.md, milestone 2B): a port of
-// src/track-triggers.js. "When this song plays on a CDJ, play this clip in
+// reference/track-triggers.js. "When this song plays on a CDJ, play this clip in
 // sync": matching by title and artist (or rekordbox track id), choosing the
 // player to follow, and the clip position for a track playhead.
 #pragma once

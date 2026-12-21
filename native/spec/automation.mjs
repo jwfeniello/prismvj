@@ -1,4 +1,4 @@
-// src/automation.js on the C++ port (engine/src/logic/animation.cpp). Spectra
+// reference/automation.js on the C++ port (engine/src/logic/animation.cpp). Spectra
 // come from the caller's callback: the port first lists the ones it needs.
 import { call } from './binding.mjs';
 import { animationId } from './animation.mjs';

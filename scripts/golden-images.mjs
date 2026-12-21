@@ -44,7 +44,7 @@ async function renderNative(args) {
   const only = option(args, 'only', '');
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);
-  const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+  const { EngineHost, resolveEngineBinary } = require('../tests/engine-host.cjs');
   const binary = resolveEngineBinary({ resourcesPath: null });
   if (!binary) throw new Error('The native engine is not built: set PRISM_ENGINE_PATH or build engine/ into engine/build.');
   const reference = JSON.parse(await readFile(join(inputs, 'manifest.json'), 'utf8'));

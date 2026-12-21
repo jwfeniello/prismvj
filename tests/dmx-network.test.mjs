@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const {
   encodeArtDmx, encodeArtPoll, encodeArtPollReply, decodeArtNet, encodeE131, decodeE131, e131MulticastAddress,
   portAddress, splitPortAddress, DmxSender, DmxReceiver, OP_DMX, OP_POLL, OP_POLL_REPLY, E131_TERMINATED,
-} = require('../electron/dmx-network.cjs');
+} = require('../reference/node/dmx-network.cjs');
 
 const CID = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
 const collect = (emitter, event) => { const list = []; emitter.on(event, value => list.push(value)); return list; };

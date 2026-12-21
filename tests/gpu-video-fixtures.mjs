@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { demuxMovie } from '../src/gpu-video/mov.js';
+import { demuxMovie } from '../reference/gpu-video/mov.js';
 
 const execute = promisify(execFile);
 

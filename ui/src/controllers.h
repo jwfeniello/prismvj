@@ -1,8 +1,8 @@
 // Controllers with a built-in mapping (milestone 3B): the Akai APC40 (first
 // generation) and APC20, found by name, put in their host mode and mapped as
-// createControllers() in src/app.js does, with their LEDs mirroring the clip
+// createControllers() in the Electron app's app.js does, with their LEDs mirroring the clip
 // bank. The protocol and the mapping are logic::ApcManager (the port of
-// src/controllers/manager.js); this is its host in the Qt UI. MIDI shortcuts
+// reference/controllers/manager.js); this is its host in the Qt UI. MIDI shortcuts
 // the user learned go first.
 #pragma once
 

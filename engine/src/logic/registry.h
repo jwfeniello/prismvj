@@ -1,6 +1,6 @@
 // Definition registry for the model (docs/cpp-port-plan.md, milestone 2A): the
 // effects, audio effects, sources and blend modes of engine/catalog/fx-catalog.json
-// (what src/fx/registry.js and src/blends.js hold after builtins.js runs),
+// (what reference/fx/registry.js and reference/blends.js hold after builtins.js runs),
 // plus definitions registered at runtime (imported ISF shaders). Ports of
 // normalizeParam(s), looseParams, isDefinitionId and normalizeBlend.
 #pragma once

@@ -1,5 +1,5 @@
 // The project model (docs/cpp-port-plan.md, milestone 2A): a port of the data
-// half of src/model.js (createClip/Layer/Group/Project, validateProject,
+// half of reference/model.js (createClip/Layer/Group/Project, validateProject,
 // serializeProject, crossfadeGain, effectiveTriggerStyle) with the helpers it
 // relies on from dashboard.js, animation.js and params.js. Projects are JSON
 // values in the same shape as the JavaScript objects; structural problems

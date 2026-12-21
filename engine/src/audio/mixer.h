@@ -1,5 +1,5 @@
 // The engine's audio mix (docs/cpp-port-plan.md, milestone 1E), after the
-// Web Audio graph of src/engine.js: each clip voice plays its AudioTrack at
+// Web Audio graph of reference/engine.js: each clip voice plays its AudioTrack at
 // the transport's time, kept in step by slight resampling (up to 2 %) and
 // jumping only when it is far off; its gain glides with a 12 ms time
 // constant (setTargetAtTime). The signal path, with audio effects at every

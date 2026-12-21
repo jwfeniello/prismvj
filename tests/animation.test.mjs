@@ -4,7 +4,7 @@ import { load } from './impl.mjs';
 const { Animator, createAnimation, normalizeAnimation, foldPhase, shapeValue, outputValue, bandLevel } = await load('animation.js');
 const { applyAnimations } = await load('automation.js');
 const { createProject, createClip, validateProject, Transport } = await load('model.js');
-import { resolvePath, getPath, setPathNormalized, getPathNormalized, describePath } from '../src/params.js';
+import { resolvePath, getPath, setPathNormalized, getPathNormalized, describePath } from '../reference/params.js';
 
 const close = (actual, expected, epsilon = 1e-6) => assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} ≉ ${expected}`);
 

@@ -4,7 +4,7 @@ import { load } from './impl.mjs';
 const { createProject, validateProject, serializeProject } = await load('model.js');
 const { visibleSlot, setPersistent } = await load('persistent-clips.js');
 const { moveClip, copyClip, pasteClip, insertColumn } = await load('composition.js');
-import { applyOSC } from '../src/controls.js';
+import { applyOSC } from '../reference/controls.js';
 
 test('persistent clip covers a deck slot without deleting its original clip', () => {
   const project=createProject(),layer=project.layers[0],home=project.decks[0].id,other=project.decks[1].id;

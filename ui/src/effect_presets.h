@@ -1,6 +1,6 @@
 // Presets of effects: their parameters, opacity and blend mode under a name,
 // kept in the settings. They set values once and do not stay linked, as in
-// the Electron app (src/ui/param-controls.js).
+// the Electron app (reference/ui/param-controls.js).
 #pragma once
 
 #include <QObject>

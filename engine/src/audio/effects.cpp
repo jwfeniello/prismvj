@@ -24,7 +24,7 @@ constexpr float kSilence = 1e-6f;
 double dbToGain(double db) { return std::pow(10.0, db / 20); }
 double clampTo(double value, double min, double max) { return std::min(max, std::max(min, value)); }
 
-// DIVISIONS of src/audio-fx.js, in quarter-note beats.
+// DIVISIONS of reference/audio-fx.js, in quarter-note beats.
 constexpr double kDivisions[] = {1.0 / 16, 1.0 / 8, 1.0 / 6, 1.0 / 4, 1.0 / 3, 3.0 / 8, 1.0 / 2, 2.0 / 3, 3.0 / 4, 1, 4.0 / 3, 3.0 / 2, 2, 4, 8, 16, 32};
 double syncSeconds(double bpm, double division) {
   const auto index = static_cast<std::size_t>(clampTo(std::round(division), 0, std::size(kDivisions) - 1.0));

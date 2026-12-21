@@ -1,5 +1,5 @@
 // The audio effects of clips, layers, groups and the composition (milestone
-// 1E), after src/audio-fx.js: EQ, four filters, delay, ping pong, reverb,
+// 1E), after reference/audio-fx.js: EQ, four filters, delay, ping pong, reverb,
 // distortion, bit crusher, compressor, limiter, flanger, chorus, phaser,
 // tremolo, auto pan, stereo width and gain. Each runs beside its dry signal:
 //   in -> [latency compensation] -> dry (1 - mix) -> out

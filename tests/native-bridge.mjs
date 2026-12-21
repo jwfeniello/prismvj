@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 
 export const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
 export const nativeBinary = () => resolveEngineBinary({ resourcesPath: null });

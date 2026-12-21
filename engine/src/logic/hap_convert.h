@@ -1,4 +1,4 @@
-// The HAP converter's pure parts, ported from electron/hap-converter.cjs
+// The HAP converter's pure parts, ported from reference/node/hap-converter.cjs
 // (docs/cpp-port-plan.md, milestone 3B): settings, the FFmpeg filter chain and
 // arguments, output size, probe parsing and progress lines. Running FFmpeg is
 // the UI's job (ui/src/converter_panel.cpp).

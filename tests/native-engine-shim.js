@@ -1,4 +1,4 @@
-// A stand-in for LiveEngine (src/engine.js) inside a test page that forwards
+// A stand-in for LiveEngine (reference/engine.js) inside a test page that forwards
 // every call to the native engine (docs/cpp-port-plan.md, section 5). The page
 // is served by a test whose server mounts tests/native-bridge.mjs at /native/.
 // Calls are synchronous XHRs, so test code that renders and then reads pixels

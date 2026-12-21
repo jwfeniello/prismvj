@@ -1,4 +1,4 @@
-// NDI® (network video, https://ndi.video), after native/video/prism_video.cc.
+// NDI® (network video, https://ndi.video), after the Electron addon's prism_video.cc.
 // Only the MIT-licensed headers vendored in native/video/vendor/ndi are
 // needed to build; the runtime is the one the user installed, loaded when
 // first used (PRISM_NDI_LIBRARY names a DLL explicitly). NDI® is a registered

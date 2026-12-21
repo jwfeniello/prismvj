@@ -1,4 +1,4 @@
-// The packet half of electron/prolink.cjs on the C++ port
+// The packet half of reference/node/prolink.cjs on the C++ port
 // (engine/src/logic/prolink.cpp). Packets come back as Buffers; binary
 // database fields as Buffers too.
 import { call, callWith } from './binding.mjs';

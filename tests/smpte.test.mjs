@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './impl.mjs';
-const { PrismLTCDecoder } = await load('../public/ltc-worklet.js');
+const { PrismLTCDecoder } = await load('ltc-worklet.js');
 const {
   timecodeToSeconds, secondsToTimecode, timecodeToFrames, framesToTimecode, parseTimecode, formatTimecode,
   encodeLTC, generateLTC, ltcBits, clipTimeFromTimecode, frameRate, TimecodeInput,

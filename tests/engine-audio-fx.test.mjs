@@ -8,11 +8,11 @@ import { createRequire } from 'node:module';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AUDIO_EFFECTS, DIVISIONS } from '../src/audio-fx.js';
+import { AUDIO_EFFECTS, DIVISIONS } from '../reference/audio-fx.js';
 import { decodesSound, tones, writeWav } from './audio-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';
 const SR = 48000;

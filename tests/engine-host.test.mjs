@@ -1,4 +1,4 @@
-// The Electron-side host for the native engine (electron/engine-host.cjs):
+// The Node host for the native engine (tests/engine-host.cjs):
 // message framing always runs; spawn, handshake and crash restart run when the
 // engine is built (PRISM_ENGINE_PATH or engine/build).
 import test from 'node:test';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, MessageReader, encodeMessage, resolveEngineBinary, COMMANDS } = require('../electron/engine-host.cjs');
+const { EngineHost, MessageReader, encodeMessage, resolveEngineBinary, COMMANDS } = require('./engine-host.cjs');
 
 const binary = resolveEngineBinary({ resourcesPath: null });
 const live = { skip: !binary && 'native engine not built', timeout: 30000 };

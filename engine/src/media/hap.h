@@ -1,5 +1,5 @@
 // GPU-codec movies (docs/cpp-port-plan.md, milestone 1D): a port of
-// src/gpu-video/mov.js (QuickTime demux: the video sample table), snappy.js
+// reference/gpu-video/mov.js (QuickTime demux: the video sample table), snappy.js
 // and hap.js (HAP frames to raw DXT/BC block data). Nothing is expanded to
 // RGBA on the CPU; the blocks become compressed textures and the catalog's
 // gpuVideo pass combines them.

@@ -4,8 +4,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { AUDIO_EFFECTS, DIVISIONS, syncSeconds, audioEffectDefinition } from '../src/audio-fx.js';
-import { PARAM_TYPES, defaultParams, normalizeParams } from '../src/fx/shader-template.js';
+import { AUDIO_EFFECTS, DIVISIONS, syncSeconds, audioEffectDefinition } from '../reference/audio-fx.js';
+import { PARAM_TYPES, defaultParams, normalizeParams } from '../reference/fx/shader-template.js';
 
 let browser;
 let server;
@@ -17,8 +17,8 @@ const skip = !browserAvailable;
 before(async () => {
   if (!browserAvailable) return;
   const files = new Map([
-    ['/audio-fx.js', await readFile(new URL('../src/audio-fx.js', import.meta.url))],
-    ['/fx/shader-template.js', await readFile(new URL('../src/fx/shader-template.js', import.meta.url))],
+    ['/audio-fx.js', await readFile(new URL('../reference/audio-fx.js', import.meta.url))],
+    ['/fx/shader-template.js', await readFile(new URL('../reference/fx/shader-template.js', import.meta.url))],
   ]);
   server = createServer((request, response) => {
     const file = files.get(request.url);

@@ -11,12 +11,12 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { createClip } from '../src/model.js';
+import { createClip } from '../reference/model.js';
 import { decodesSound, tones, writeWav } from './audio-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
-const { discoverExecutable } = require('../electron/media-converter.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
+const { discoverExecutable } = require('../reference/node/media-converter.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const run = (file, args, options = {}) => promisify(execFile)(file, args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...options });
 const W = 64, H = 32, RECORD_FINISHED = 16;

@@ -1,4 +1,4 @@
-// src/dmx.js on the C++ port (engine/src/output/dmx.cpp).
+// reference/dmx.js on the C++ port (engine/src/output/dmx.cpp).
 import { call, callWith } from './binding.mjs';
 
 const constants = call('dmxConstants');

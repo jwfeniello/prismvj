@@ -9,10 +9,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { encodePNG } from '../scripts/png.mjs';
-import { createOutputConfig, createScreen, createSlice } from '../src/output/output-model.js';
+import { createOutputConfig, createScreen, createSlice } from '../reference/output/output-model.js';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = process.platform !== 'win32' ? 'output windows are Windows only for now' : !binary && 'native engine not built';
 const W = 64, H = 32;

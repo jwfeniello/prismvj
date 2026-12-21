@@ -685,7 +685,7 @@ const std::map<std::string, Function>& functions() {
          for (const auto& m : lg::apcRingSetup(lg::apcModelFrom(arg(a, 0)))) out.push_back(Array{m[0], m[1], m[2]});
          return Value(out);
        }},
-      // electron/main.cjs (OSC packets)
+      // reference/node/osc.cjs (OSC packets)
       {"parseOSC", [](const Array&) { return lg::parseOSC(gBinary.data, gBinary.length); }},
       {"encodeOSC", [](const Array& a) {
          const auto bytes = lg::encodeOSC(arg(a, 0), arg(a, 1));
@@ -693,7 +693,7 @@ const std::map<std::string, Function>& functions() {
          for (const auto byte : bytes) out.push_back(static_cast<double>(byte));
          return Value(out);
        }},
-      // electron/prolink.cjs (packets)
+      // reference/node/prolink.cjs (packets)
       {"parseAnnounce", [](const Array&) { return lg::parseAnnounce(gBinary.data, gBinary.length); }},
       {"parseBeat", [](const Array&) { return lg::parseBeat(gBinary.data, gBinary.length); }},
       {"parseStatus", [](const Array&) { return lg::parseStatus(gBinary.data, gBinary.length); }},
@@ -780,7 +780,7 @@ const std::map<std::string, Function>& functions() {
        }},
       {"clipPosition", [](const Array& a) { return Value(lg::clipPosition(arg(a, 0), arg(a, 1), arg(a, 2), jsNumber(&arg(a, 3)))); }},
       {"trackLabel", [](const Array& a) { return Value(lg::trackLabel(arg(a, 0))); }},
-      // public/ltc-worklet.js (PrismLTCDecoder) and the TimecodeInput clock
+      // reference/ltc-worklet.js (PrismLTCDecoder) and the TimecodeInput clock
       {"ltcDecoderCreate", [](const Array& a) {
          static int next = 0;
          decoders()[++next] = std::make_unique<lg::LtcDecoder>(jsNumber(&arg(a, 0)), arg(a, 1).isNull() ? 0.2 : jsNumber(&arg(a, 1)));
@@ -834,7 +834,7 @@ const std::map<std::string, Function>& functions() {
                                            truthy(data.find("reverse")), jsNumber(&arg(a, 5)), now);
          return Value(Object{{"events", eventsJson(events)}});
        }},
-      // electron/dmx-network.cjs (codec)
+      // reference/node/dmx-network.cjs (codec)
       {"portAddress", [](const Array& a) { return Value(out::portAddress(num(&arg(a, 0)), num(&arg(a, 1)), num(&arg(a, 2)))); }},
       {"encodeArtDmx", [](const Array& a) {
          const Value& o = arg(a, 0);
@@ -970,7 +970,7 @@ const std::map<std::string, Function>& functions() {
          for (const auto& act : outcome.actions) actions.push_back(Array{act.path, act.pressed});
          return Value(Object{{"project", project}, {"handled", outcome.handled}, {"actions", actions}});
        }},
-      // electron/prolink.cjs ProLink (client logic) and queryTrack
+      // reference/node/prolink.cjs ProLink (client logic) and queryTrack
       {"prolinkState", [](const Array& a) {
          const std::string method = arg(a, 1).isString() ? arg(a, 1).asString() : "";
          if (method == "create") {
@@ -1004,7 +1004,7 @@ const std::map<std::string, Function>& functions() {
                                jsNumber(o, "trackId"), o.find("timeout") ? static_cast<int>(jsNumber(o, "timeout")) : 4000);
        }},
       {"networkInterfaces", [](const Array&) { return lg::networkInterfaces(); }},
-      // electron/dmx-network.cjs DmxReceiver (packet logic)
+      // reference/node/dmx-network.cjs DmxReceiver (packet logic)
       {"dmxInputCreate", [](const Array& a) {
          static int next = 0;
          dmxInputs()[++next] = std::make_unique<out::DmxInput>(arg(a, 0));

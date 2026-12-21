@@ -1,9 +1,9 @@
-// parseISF of src/fx/isf.js on the C++ port (engine/src/logic/isf_parse.cpp).
+// parseISF of reference/fx/isf.js on the C++ port (engine/src/logic/isf_parse.cpp).
 import { call } from './binding.mjs';
 
-export { ISF_LIMITS, ISF_IMAGE_SOURCES, splitHeader } from '../../src/fx/isf.js';
+export { ISF_LIMITS, ISF_IMAGE_SOURCES, splitHeader } from '../../reference/fx/isf.js';
 // Pass sizes are evaluated by the engine's ISF runtime (engine/src/core/isf.cpp), not the parser.
-export { evaluateSize } from '../../src/fx/isf.js';
+export { evaluateSize } from '../../reference/fx/isf.js';
 
 export function parseISF(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('ISF source must be a string.');

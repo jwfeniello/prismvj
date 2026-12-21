@@ -1,8 +1,8 @@
 // Parameter animation (docs/cpp-port-plan.md, milestone 2A): ports of
-// src/animation.js (foldPhase, shapeValue, outputValue, bandLevel,
-// createAnimation, Animator), src/automation.js (applyAnimations),
-// writeOwner from src/params.js and the dashboard operations of
-// src/dashboard.js. Animation state is keyed by a caller-chosen id (the
+// reference/animation.js (foldPhase, shapeValue, outputValue, bandLevel,
+// createAnimation, Animator), reference/automation.js (applyAnimations),
+// writeOwner from reference/params.js and the dashboard operations of
+// reference/dashboard.js. Animation state is keyed by a caller-chosen id (the
 // JavaScript Animator keys it by object identity).
 #pragma once
 

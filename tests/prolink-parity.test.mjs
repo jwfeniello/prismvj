@@ -1,5 +1,5 @@
 // The Pro DJ Link client's C++ port (engine/src/logic/prolink_client.cpp)
-// against electron/prolink.cjs: the same announce, status, beat and position
+// against reference/node/prolink.cjs: the same announce, status, beat and position
 // packets and clock go to both, and their events (state snapshots, beats,
 // warnings, our announcements) must match. Track lookups go over TCP to one
 // fake database server from both sides.
@@ -10,8 +10,8 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const js = require('../electron/prolink.cjs');
-const built = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('../electron/native/prism_spec.node', import.meta.url))].filter(Boolean).find(existsSync);
+const js = require('../reference/node/prolink.cjs');
+const built = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('./native/prism_spec.node', import.meta.url))].filter(Boolean).find(existsSync);
 const skip = !built && 'spec binding not built (node scripts/build-native.mjs spec)';
 const binding = built ? await import('../native/spec/binding.mjs') : null;
 import { announcePacket, statusPacket, beatPacket, positionPacket, fakeDatabase, TRACKS } from './prolink-fixtures.mjs';

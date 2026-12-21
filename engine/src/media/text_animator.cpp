@@ -20,7 +20,7 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr int kPaletteSteps = 32;
 
 // Font choices in TEXT_FONTS order: the first installed family wins, as the
-// CSS family lists in src/fx/text-animator.js would resolve them.
+// CSS family lists in reference/fx/text-animator.js would resolve them.
 const std::array<std::vector<const wchar_t*>, 5> kFamilies = {{
     {L"Segoe UI", L"Helvetica Neue", L"Arial"},
     {L"Georgia", L"Times New Roman"},

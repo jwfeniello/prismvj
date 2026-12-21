@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const candidates = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('../../electron/native/prism_spec.node', import.meta.url)),
+const candidates = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('../../tests/native/prism_spec.node', import.meta.url)),
   fileURLToPath(new URL('./build/Release/prism_spec.node', import.meta.url))].filter(Boolean);
 const location = candidates.find(file => existsSync(file));
 if (!location) throw new Error('The spec binding is not built: run `node scripts/build-native.mjs spec`.');

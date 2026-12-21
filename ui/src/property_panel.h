@@ -1,5 +1,5 @@
 // Everything else an owner (composition, group, layer or clip) can be set to,
-// what the inspector of src/app.js shows beyond effects and sound: a clip's
+// what the inspector of the Electron app's app.js shows beyond effects and sound: a clip's
 // playback, launch settings, picture and generator parameters; a layer's
 // mixing and transition; a group's mixing; the composition's size, crossfader
 // and tempo; the transform of each; and its dashboard dials. Number

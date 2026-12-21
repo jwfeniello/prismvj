@@ -1,5 +1,5 @@
 // Advanced Output configuration (docs/cpp-port-plan.md, milestone 1F): a port
-// of src/output/output-model.js. Screens, slices, polygon slices and masks are
+// of reference/output/output-model.js. Screens, slices, polygon slices and masks are
 // normalized into allow-listed copies with clamped numbers and capped counts.
 // Works on JSON values in the same shape as the JavaScript objects;
 // tests/output-model.test.mjs runs against it through native/spec.

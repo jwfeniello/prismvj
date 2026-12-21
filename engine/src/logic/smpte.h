@@ -1,6 +1,6 @@
 // SMPTE / LTC timecode (docs/cpp-port-plan.md, milestone 2B): a port of
-// src/smpte.js (timecode maths, LTC encoding, the TimecodeInput clock) and of
-// the decoder in public/ltc-worklet.js. tests/smpte.test.mjs runs against it
+// reference/smpte.js (timecode maths, LTC encoding, the TimecodeInput clock) and of
+// the decoder in reference/ltc-worklet.js. tests/smpte.test.mjs runs against it
 // through native/spec. Audio plumbing stays with the caller: the decoder takes
 // sample blocks, the clock takes decoded frames and the current time.
 #pragma once

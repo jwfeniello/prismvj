@@ -55,7 +55,7 @@ class Catalog {
   const EffectDefinition* effect(const std::string& id) const;
   // An imported ISF transition (id "isf:..."), or null.
   const json::Value* transition(const std::string& id) const;
-  // The parameters of an audio effect (src/audio-fx.js), or null.
+  // The parameters of an audio effect (reference/audio-fx.js), or null.
   const std::vector<Param>* audioEffect(const std::string& id) const;
   // fx.define: an imported ISF entry (logic::isf::catalogEntry) joins the
   // effects, sources or transitions by its isf.kind, replacing one with the same id.
@@ -63,7 +63,7 @@ class Catalog {
   std::string define(const json::Value& entry);
   // fx.remove: drops a runtime definition (built-ins stay). True if one went.
   bool remove(const std::string& id);
-  // The legacy effect program's id for `type` (EFFECTS in src/engine.js), or 0.
+  // The legacy effect program's id for `type` (EFFECTS in reference/engine.js), or 0.
   int legacyEffect(const std::string& type) const;
 
  private:
@@ -79,7 +79,7 @@ class Catalog {
   std::set<std::string> defined_;  // ids added by define()
 };
 
-// normalizeParam() from src/fx/shader-template.js, producing the uniform
+// normalizeParam() from reference/fx/shader-template.js, producing the uniform
 // values bindParams() would set. Empty for text params.
 std::vector<double> paramUniform(const Param& param, const json::Value* value);
 

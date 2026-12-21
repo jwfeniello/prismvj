@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './impl.mjs';
 const { createProject, createClip, createLayer, validateProject, serializeProject, crossfadeGain, effectiveTriggerStyle, Transport, LIMITS } = await load('model.js');
-import { BLEND_IDS, TRANSITION_IDS } from '../src/blends.js';
+import { BLEND_IDS, TRANSITION_IDS } from '../reference/blends.js';
 
 const close = (actual, expected, message = '') => assert.ok(Math.abs(actual - expected) < 1e-7, `${message}: expected ${expected}, got ${actual}`);
 function fixture(options = {}, second = {}) {

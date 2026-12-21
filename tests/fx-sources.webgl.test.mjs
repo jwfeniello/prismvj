@@ -5,9 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { PARAM_TYPES, normalizeParam, uniformName, colorToVec4 } from '../src/fx/shader-template.js';
-import { SOURCES, SOURCE_CATEGORIES, sourceDefinition } from '../src/fx/sources.js';
-import { TEXT_ANIMATOR, normalizeTextParams } from '../src/fx/text-animator.js';
+import { PARAM_TYPES, normalizeParam, uniformName, colorToVec4 } from '../reference/fx/shader-template.js';
+import { SOURCES, SOURCE_CATEGORIES, sourceDefinition } from '../reference/fx/sources.js';
+import { TEXT_ANIMATOR, normalizeTextParams } from '../reference/fx/text-animator.js';
 
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browserAvailable = existsSync(chrome);
@@ -20,7 +20,7 @@ const TIMES = [0.37, 1.91];
 // PRISM_TEST_ENGINE=native runs the GPU cases on the native engine instead
 // (test.renderComponent with "source" and "shader"; scripts/test-native.mjs).
 const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
-const nativeHost = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs') : null;
+const nativeHost = NATIVE ? createRequire(import.meta.url)('./engine-host.cjs') : null;
 const nativeBinary = nativeHost?.resolveEngineBinary({ resourcesPath: null });
 const gpuAvailable = NATIVE ? !!nativeBinary : browserAvailable;
 let host = null;
@@ -56,7 +56,7 @@ let legacyShader;
 
 before(async () => {
   if (NATIVE) {
-    ({ SOURCE: legacyShader } = await import('../src/compositor-shaders.js'));
+    ({ SOURCE: legacyShader } = await import('../reference/compositor-shaders.js'));
     if (!nativeBinary) return;
     host = new nativeHost.EngineHost({ binary: nativeBinary, testMode: true });
     await host.start();
@@ -64,8 +64,8 @@ before(async () => {
   }
   if (!browserAvailable) return;
   const files = new Map();
-  for (const name of ['shader-template.js', 'sources.js', 'text-animator.js']) files.set(`/fx/${name}`, await readFile(new URL(`../src/fx/${name}`, import.meta.url)));
-  ({ SOURCE: legacyShader } = await import('../src/compositor-shaders.js'));
+  for (const name of ['shader-template.js', 'sources.js', 'text-animator.js']) files.set(`/fx/${name}`, await readFile(new URL(`../reference/fx/${name}`, import.meta.url)));
+  ({ SOURCE: legacyShader } = await import('../reference/compositor-shaders.js'));
   server = createServer((request, response) => {
     const file = files.get(request.url);
     response.setHeader('Content-Type', file ? 'text/javascript' : 'text/html');

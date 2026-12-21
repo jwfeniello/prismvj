@@ -8,12 +8,12 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import converterModule from '../electron/media-converter.cjs';
+import converterModule from '../reference/node/media-converter.cjs';
 import { sourceFile } from './src-server.mjs';
 import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 import { encode, referenceFrames, readMovie, composeAlphaMovies, dxvHighQualityFrame, writeDxvMovie } from './gpu-video-fixtures.mjs';
-import { decodeHapFrame } from '../src/gpu-video/hap.js';
-import { frameAt } from '../src/gpu-video/mov.js';
+import { decodeHapFrame } from '../reference/gpu-video/hap.js';
+import { frameAt } from '../reference/gpu-video/mov.js';
 
 const { discoverExecutable } = converterModule;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';

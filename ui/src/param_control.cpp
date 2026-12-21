@@ -54,7 +54,7 @@ QString ValueBox::textFromValue(double value) const {
   return percent_ ? out + QStringLiteral(" %") : out;
 }
 
-// evaluateExpression() of src/expression.js.
+// evaluateExpression() of the Electron app's expression.js.
 std::optional<double> ValueBox::evaluate(const QString& written, double current) {
   QString text = written.trimmed();
   text.replace(QLatin1Char(','), QLatin1Char('.'));
@@ -256,7 +256,7 @@ QString BlendBox::label(const QString& id) {
     const json::Value* definition = logic::Registry::instance().definition(logic::Registry::Kind::Transition, id.toStdString());
     return definition ? tr("ISF: %1").arg(text(definition->find("name"))) : tr("%1 (not loaded)").arg(id.mid(4));
   }
-  // Names that are not just the id (src/blends.js).
+  // Names that are not just the id (reference/blends.js).
   static const std::map<std::string, const char*> kNames{{"normal", "Alpha"}, {"50-add", "50 Add"}, {"50-lighten", "50 Lighten"}, {"difference-invert", "Difference I"}, {"hard-light", "HardLight"}, {"lorez", "LoRez"}, {"luma-alpha", "Luma is Alpha"}, {"luma-key", "Luma Key"}, {"luma-key-invert", "Luma Key I"}, {"metamix", "MetaMix"}, {"multitask", "MultiTask"}, {"rgb", "RGB"}, {"rotate-x", "Rotate X"}, {"rotate-y", "Rotate Y"}, {"shift-rgb", "Shift RGB"}, {"soft-light", "SoftLight"}, {"time-switcher", "TimeSwitcher"}, {"wipe-down", "Wipe Down"}, {"wipe-ellipse", "Wipe Ellipse"}, {"wipe-left", "Wipe Left"}, {"wipe-right", "Wipe Right"}, {"wipe-up", "Wipe Up"}, {"zoom-in", "Zoom In"}, {"zoom-out", "Zoom Out"}, {"overlay", "Overlay (legacy)"}};
   if (const auto named = kNames.find(id.toStdString()); named != kNames.end()) return QString::fromUtf8(named->second);
   QString out = id;

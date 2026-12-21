@@ -18,7 +18,7 @@ std::string text(const json::Value* v) { return v && v->isString() ? v->asString
 }  // namespace
 
 ProjectState::ProjectState(QObject* parent) : QObject(parent) {
-  // The sections src/app.js registers: without them a project loses its outputs,
+  // The sections the Electron app's app.js registers: without them a project loses its outputs,
   // fixtures and track triggers when it is opened, saved, undone or rebuilt.
   static const bool registered = [] {
     logic::registerProjectExtension("advancedOutput", [](const json::Value& value, const json::Value& project) {

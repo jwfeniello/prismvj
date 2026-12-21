@@ -1,13 +1,13 @@
 // fx.define and fx.remove (docs/engine-protocol.md): ISF shaders imported at
-// runtime, translated by src/fx/isf.js, render as layer effects and clip
+// runtime, translated by reference/fx/isf.js, render as layer effects and clip
 // sources in the native engine and go away when removed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { parseISF } from '../src/fx/isf.js';
+import { parseISF } from '../reference/fx/isf.js';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const W = 16, H = 8;
 

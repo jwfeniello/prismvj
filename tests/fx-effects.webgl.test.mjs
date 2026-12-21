@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { VIDEO_EFFECTS, videoEffect, LEGACY_EFFECT_IDS } from '../src/fx/video-effects.js';
-import { PARAM_TYPES, effectPasses } from '../src/fx/shader-template.js';
+import { VIDEO_EFFECTS, videoEffect, LEGACY_EFFECT_IDS } from '../reference/fx/video-effects.js';
+import { PARAM_TYPES, effectPasses } from '../reference/fx/shader-template.js';
 
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browserAvailable = existsSync(chrome);
@@ -19,7 +19,7 @@ let browser, server, page;
 // PRISM_TEST_ENGINE=native runs the GPU cases on the native engine instead
 // (test.renderComponent with "effect"; scripts/test-native.mjs).
 const NATIVE = process.env.PRISM_TEST_ENGINE === 'native';
-const nativeHost = NATIVE ? createRequire(import.meta.url)('../electron/engine-host.cjs') : null;
+const nativeHost = NATIVE ? createRequire(import.meta.url)('./engine-host.cjs') : null;
 const nativeBinary = nativeHost?.resolveEngineBinary({ resourcesPath: null });
 const gpuAvailable = NATIVE ? !!nativeBinary : browserAvailable;
 let host = null, fx = null;
@@ -112,9 +112,9 @@ before(async () => {
   }
   if (!browserAvailable) return;
   const files = {
-    '/shader-template.js': await readFile(new URL('../src/fx/shader-template.js', import.meta.url)),
-    '/video-effects.js': await readFile(new URL('../src/fx/video-effects.js', import.meta.url)),
-    '/manual-effects.js': await readFile(new URL('../src/fx/manual-effects.js', import.meta.url)),
+    '/shader-template.js': await readFile(new URL('../reference/fx/shader-template.js', import.meta.url)),
+    '/video-effects.js': await readFile(new URL('../reference/fx/video-effects.js', import.meta.url)),
+    '/manual-effects.js': await readFile(new URL('../reference/fx/manual-effects.js', import.meta.url)),
   };
   server = createServer((request, response) => {
     const file = files[request.url];

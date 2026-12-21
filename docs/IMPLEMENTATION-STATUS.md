@@ -1,5 +1,9 @@
 # Implementation status
 
+## 2026-12-20 Electron removed
+
+The Electron app is gone: PrismVJ is now the C++ engine (`engine/`) and the Qt app (`ui/`), and the entries below describe the Electron app they replaced. Its JavaScript logic is kept in `reference/` for the tests; see [cpp-port-plan.md](cpp-port-plan.md), milestone 3C, for what was removed and what was given up.
+
 ## 2026-10-22 Spout and NDI® inputs and outputs
 
 Spout and NDI live in a native module, `native/video` (`prism_video.node`, built by `npm run build:video` and shipped beside `app.asar` like Ableton Link). Spout uses the official SpoutDX sources (Spout 2.007.018, vendored unmodified). NDI is loaded at run time from the NDI Runtime the user installed: `NDI_RUNTIME_DIR_V6`, then `NDI_RUNTIME_DIR_V5`, then the DLL search path, or `PRISM_NDI_LIBRARY` for development. Every sender and receiver has its own thread; JavaScript only copies frames in and out.

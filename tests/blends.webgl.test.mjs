@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { BLEND_MODES, BLEND_IDS, TRANSITION_IDS, normalizeBlend } from '../src/blends.js';
+import { BLEND_MODES, BLEND_IDS, TRANSITION_IDS, normalizeBlend } from '../reference/blends.js';
 import { sourceFile } from './src-server.mjs';
 import { NATIVE, nativeBinary, startNativeBridge } from './native-bridge.mjs';
 
@@ -15,7 +15,7 @@ const gpuOptions = { skip: !existsSync(chrome) || (NATIVE && !nativeBinary() && 
 let browser, server, baseURL, bridge = null;
 before(async () => {
   if (!existsSync(chrome)) return;
-  const files = new Map(await Promise.all(['engine.js', 'blends.js', 'gif-playback.js'].map(async name => [`/${name}`, await readFile(new URL(`../src/${name}`, import.meta.url))])));
+  const files = new Map(await Promise.all(['engine.js', 'blends.js', 'gif-playback.js'].map(async name => [`/${name}`, await readFile(new URL(`../reference/${name}`, import.meta.url))])));
   if (NATIVE) {
     bridge = await startNativeBridge();
     files.set('/engine.js', await readFile(new URL('./native-engine-shim.js', import.meta.url)));

@@ -5,28 +5,14 @@
   "license": "GPL-3.0-or-later",
   "description": "Free, open-source GPU-accelerated VJ software and media server",
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
-    "start": "electron .",
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "test": "node --test tests/catalog-export.test.mjs tests/engine-client.test.mjs tests/engine-process.test.mjs tests/engine-host.test.mjs tests/engine-gpu.test.mjs tests/engine-compositor.test.mjs tests/engine-text.test.mjs tests/engine-media.test.mjs tests/engine-dmx.test.mjs tests/engine-prolink.test.mjs tests/engine-patch.test.mjs tests/engine-isf-define.test.mjs tests/engine-audio.test.mjs tests/engine-audio-fx.test.mjs tests/engine-analysis.test.mjs tests/engine-displays.test.mjs tests/engine-recording.test.mjs tests/engine-live.test.mjs tests/prolink-parity.test.mjs tests/model.test.mjs tests/composition.test.mjs tests/controls.test.mjs tests/engine.webgl.test.mjs tests/blends.webgl.test.mjs tests/files-browser.test.mjs tests/dashboard.test.mjs tests/persistent-clips.test.mjs tests/animation.test.mjs tests/groups-shortcuts.test.mjs tests/engine-features.webgl.test.mjs tests/fx-effects.webgl.test.mjs tests/fx-sources.webgl.test.mjs tests/isf.test.mjs tests/isf.webgl.test.mjs tests/audio-fx.webgl.test.mjs tests/output-model.test.mjs tests/output-geometry.test.mjs tests/spec-parity.test.mjs tests/output-mapper.webgl.test.mjs tests/dmx.test.mjs tests/dmx-network.test.mjs tests/dev-startup.webgl.test.mjs tests/smpte.test.mjs tests/smpte.webgl.test.mjs tests/gpu-video.webgl.test.mjs tests/prolink.test.mjs tests/track-triggers.test.mjs tests/hap-converter.test.mjs tests/controllers.test.mjs tests/video-share.test.mjs tests/video-share.webgl.test.mjs",
-    "test:ui": "npm run build && playwright test",
+    "test": "node --test tests/catalog-export.test.mjs tests/engine-client.test.mjs tests/engine-process.test.mjs tests/engine-host.test.mjs tests/engine-gpu.test.mjs tests/engine-compositor.test.mjs tests/engine-text.test.mjs tests/engine-media.test.mjs tests/engine-dmx.test.mjs tests/engine-prolink.test.mjs tests/engine-patch.test.mjs tests/engine-isf-define.test.mjs tests/engine-audio.test.mjs tests/engine-audio-fx.test.mjs tests/engine-analysis.test.mjs tests/engine-displays.test.mjs tests/engine-recording.test.mjs tests/engine-live.test.mjs tests/prolink-parity.test.mjs tests/model.test.mjs tests/composition.test.mjs tests/controls.test.mjs tests/engine.webgl.test.mjs tests/blends.webgl.test.mjs tests/dashboard.test.mjs tests/persistent-clips.test.mjs tests/animation.test.mjs tests/groups-shortcuts.test.mjs tests/engine-features.webgl.test.mjs tests/fx-effects.webgl.test.mjs tests/fx-sources.webgl.test.mjs tests/isf.test.mjs tests/isf.webgl.test.mjs tests/audio-fx.webgl.test.mjs tests/output-model.test.mjs tests/output-geometry.test.mjs tests/spec-parity.test.mjs tests/output-mapper.webgl.test.mjs tests/dmx.test.mjs tests/dmx-network.test.mjs tests/smpte.test.mjs tests/smpte.webgl.test.mjs tests/gpu-video.webgl.test.mjs tests/prolink.test.mjs tests/track-triggers.test.mjs tests/hap-converter.test.mjs tests/controllers.test.mjs",
     "test:native": "node scripts/test-native.mjs",
     "test:spec": "node scripts/test-spec.mjs",
-    "package": "npm run build && node scripts/package.mjs",
-    "release": "npm run package && node scripts/bundle.mjs",
-    "test:desktop": "npm run build && node --test --test-concurrency=1 tests/startup.test.mjs tests/engine-monitor.test.mjs tests/engine-spout.test.mjs tests/desktop.test.mjs tests/media-desktop.test.mjs tests/media-converter.test.mjs tests/keyframes.test.mjs tests/image-sequence.test.mjs tests/output-desktop.test.mjs tests/features-desktop.test.mjs tests/link-desktop.test.mjs tests/gpu-video-desktop.test.mjs tests/prolink-desktop.test.mjs tests/isf-library-desktop.test.mjs tests/converter-desktop.test.mjs tests/long-gop-desktop.test.mjs tests/video-share-desktop.test.mjs",
-    "test:mov": "npm run build && node scripts/smoke-mov.mjs",
-    "test:mov-reverse": "npm run build && node scripts/smoke-reverse-mov.mjs -",
-    "test:startup": "node --test tests/startup.test.mjs",
-    "build:link": "node scripts/build-native.mjs link",
-    "build:video": "node scripts/build-native.mjs video"
+    "build:native": "node scripts/build-native.mjs",
+    "package": "node scripts/package-qt.mjs"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.0",
-    "@playwright/test": "^1.64.0",
-    "electron": "^44.7.0",
-    "vite": "^8.3.4"
+    "@playwright/test": "^1.64.0"
   }
 }

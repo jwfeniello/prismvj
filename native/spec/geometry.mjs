@@ -1,4 +1,4 @@
-// src/output/geometry.js on the C++ port (engine/src/output/geometry.cpp).
+// reference/output/geometry.js on the C++ port (engine/src/output/geometry.cpp).
 import { call } from './binding.mjs';
 
 export const UNIT_SQUARE = Object.freeze([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]);

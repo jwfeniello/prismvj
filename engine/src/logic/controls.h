@@ -1,5 +1,5 @@
 // The Resolume OSC address tree (docs/cpp-port-plan.md, milestone 2C): a port
-// of applyOSC in src/controls.js. It changes the project in place and returns
+// of applyOSC in reference/controls.js. It changes the project in place and returns
 // the actions the JavaScript version performs through its context (trigger,
 // select, stop, release, seek), in order, for the caller to run.
 #pragma once

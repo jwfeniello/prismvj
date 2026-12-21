@@ -21,7 +21,7 @@
 namespace prism::core {
 
 namespace {
-// number() and clamp() from src/engine.js.
+// number() and clamp() from reference/engine.js.
 double number(const json::Value* value, double fallback = 0) {
   if (value && value->isNumber() && std::isfinite(value->asNumber())) return value->asNumber();
   if (value && value->isBool()) return value->asBool() ? 1 : 0;  // Number(true) === 1
@@ -52,7 +52,7 @@ char busOf(const json::Value* value) {
   if (text == "B" || text == "b") return 'B';
   return 0;
 }
-// crossfadeGain() from src/model.js.
+// crossfadeGain() from reference/model.js.
 double crossfadeGain(char bus, double value, const std::string& curve) {
   const double position = std::min(1.0, std::max(0.0, value));
   if (bus != 'A' && bus != 'B') return 1;
@@ -396,7 +396,7 @@ Compositor::Transform Compositor::transformOf(const json::Value& owner, bool dim
   return t;
 }
 
-// inverseSurface() from src/engine.js: a camera looking at the composition
+// inverseSurface() from reference/engine.js: a camera looking at the composition
 // centre with a 60 degree vertical field of view. Returns false when the
 // plane is edge-on. `out` is column-major, as uniformMatrix3fv takes it.
 bool Compositor::inverseSurface(const Transform& t, double scaleX, double scaleY, std::array<double, 9>& out) const {

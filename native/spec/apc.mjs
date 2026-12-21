@@ -1,4 +1,4 @@
-// src/controllers/apc.js on the C++ port (engine/src/logic/apc.cpp).
+// reference/controllers/apc.js on the C++ port (engine/src/logic/apc.cpp).
 import { call } from './binding.mjs';
 
 const deepFreeze = value => { if (value && typeof value === 'object') { Object.values(value).forEach(deepFreeze); Object.freeze(value); } return value; };

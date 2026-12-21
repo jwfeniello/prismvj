@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './impl.mjs';
 const { normalizeTrackTriggers, triggerMatches, playerFor, clipPosition, trackLabel } = await load('track-triggers.js');
-import { createProject, Transport } from '../src/model.js';
+import { createProject, Transport } from '../reference/model.js';
 
 const player = (overrides = {}) => ({ number: 2, trackId: 1234, playing: true, onAir: true, master: false, pitch: 0, position: 12, track: { title: 'Strobe', artist: 'deadmau5' }, ...overrides });
 

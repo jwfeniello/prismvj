@@ -1,5 +1,5 @@
 // The animation editor (docs/cpp-port-plan.md, 3B), what the Electron app's
-// animation strip (src/ui/animation-strip.js) shows for one parameter:
+// animation strip (reference/ui/animation-strip.js) shows for one parameter:
 // Timeline, BPM Sync, Clip Position (clip parameters), Audio Analysis and
 // Dashboard modes; the curve (ramp, sine, triangle, square, random, or an
 // envelope of points edited by clicking and dragging); direction, play mode,

@@ -1,4 +1,4 @@
-// src/track-triggers.js on the C++ port (engine/src/logic/track_triggers.cpp).
+// reference/track-triggers.js on the C++ port (engine/src/logic/track_triggers.cpp).
 import { call } from './binding.mjs';
 
 export const TRIGGER_LIMIT = 256;

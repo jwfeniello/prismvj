@@ -1,5 +1,5 @@
 // Art-Net 4 and sACN (ANSI E1.31) framing (docs/cpp-port-plan.md, milestone
-// 1F): a port of the codec half of electron/dmx-network.cjs. Encoders throw
+// 1F): a port of the codec half of reference/node/dmx-network.cjs. Encoders throw
 // std::out_of_range (RangeError) or std::domain_error (TypeError) on invalid
 // arguments; decoders never throw and return nothing for malformed packets.
 #pragma once

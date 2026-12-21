@@ -1,5 +1,5 @@
 // Advanced Output screens on the GPU (docs/cpp-port-plan.md, milestone 1F): a
-// port of OutputMapper in src/output/mapper.js. Every enabled slice of a screen
+// port of OutputMapper in reference/output/mapper.js. Every enabled slice of a screen
 // is drawn from its source texture with corner-pin/warp geometry, slice
 // masks, soft edges and colour correction (front-most slice first in the
 // list), then the screen pass applies screen colour correction, black level,

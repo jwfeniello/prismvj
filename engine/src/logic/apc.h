@@ -1,5 +1,5 @@
 // Akai APC40 (first generation) and APC20 host-mode protocol: a port of
-// src/controllers/apc.js (docs/cpp-port-plan.md, milestone 2C). Model
+// reference/controllers/apc.js (docs/cpp-port-plan.md, milestone 2C). Model
 // matching, the identity request and Ableton Live introduction, incoming MIDI
 // to control events, and the LED picture for a view of PrismVJ's state.
 #pragma once

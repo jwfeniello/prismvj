@@ -1,5 +1,5 @@
 // Art-Net / sACN sender (docs/cpp-port-plan.md, milestone 1F): a port of
-// DmxSender in electron/dmx-network.cjs. The latest frame per universe goes
+// DmxSender in reference/node/dmx-network.cjs. The latest frame per universe goes
 // out at most `rate` times a second, only when it changed; unchanged universes
 // are repeated every keep-alive interval; sACN announces stream termination
 // three times on stop. A worker thread owns the timing.

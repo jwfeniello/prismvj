@@ -1,5 +1,5 @@
 // Text Animator source (docs/cpp-port-plan.md, milestone 1C): a port of
-// src/fx/text-animator.js. The layout (per-character advances from the font,
+// reference/fx/text-animator.js. The layout (per-character advances from the font,
 // line widths, word centres, ascent and descent) and the animation (curve,
 // order, range, scale, rotation, offset, opacity, colour) follow the JavaScript
 // line by line; only the text rasteriser differs. Windows draws with

@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { announcePacket, statusPacket, beatPacket, positionPacket, fakeDatabase, TRACKS } from './prolink-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary, EVENTS } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary, EVENTS } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';
 

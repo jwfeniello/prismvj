@@ -1,19 +1,19 @@
 // DMX output from the native engine (docs/cpp-port-plan.md, milestone 1F):
 // dmx.output samples fixtures from each finished frame and sends Art-Net or
 // sACN. Packets are caught on localhost and compared with the JavaScript
-// sampler (src/dmx.js) run on the same frame.
+// sampler (reference/dmx.js) run on the same frame.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
-import { sampleFixtures, normalizeDmxConfig } from '../src/dmx.js';
+import { sampleFixtures, normalizeDmxConfig } from '../reference/dmx.js';
 import { compositionCases } from '../scripts/composition-cases.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
-const { decodeArtNet, decodeE131, E131_TERMINATED, encodeArtDmx, encodeArtPoll, encodeE131 } = require('../electron/dmx-network.cjs');
-const { EVENTS } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
+const { decodeArtNet, decodeE131, E131_TERMINATED, encodeArtDmx, encodeArtPoll, encodeE131 } = require('../reference/node/dmx-network.cjs');
+const { EVENTS } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';
 const W = 64, H = 36;

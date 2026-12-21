@@ -1,5 +1,5 @@
 // Numbered image sequences read in place (docs/cpp-port-plan.md, milestone
-// 1D). The Electron app finds a sequence with electron/image-sequence.cjs and
+// 1D). The Electron app finds a sequence with reference/node/image-sequence.cjs and
 // stores its first frame's path and frame rate on a video clip; the engine
 // rebuilds the frame names from that path instead of playing a converted copy.
 #pragma once

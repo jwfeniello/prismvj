@@ -58,7 +58,7 @@ std::vector<double> hexColor(const json::Value* value) {
   for (std::size_t i = 0; i < 8; i += 2) rgba.push_back(i < hex.size() ? std::stoi(hex.substr(i, 2), nullptr, 16) / 255.0 : 1.0);
   return rgba;
 }
-// evaluateSize() from src/fx/isf.js: the parsed pass-size expression tree.
+// evaluateSize() from reference/fx/isf.js: the parsed pass-size expression tree.
 double evaluateSize(const json::Value* node, const std::map<std::string, double>& values, int depth = 0) {
   if (!node || !node->isObject() || depth > 64) return 0;
   if (const json::Value* n = node->find("n")) return n->isNumber() ? n->asNumber() : 0;

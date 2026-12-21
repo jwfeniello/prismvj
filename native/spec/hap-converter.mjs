@@ -1,4 +1,4 @@
-// The pure parts of electron/hap-converter.cjs on the C++ port (engine/src/logic/hap_convert.cpp).
+// The pure parts of reference/node/hap-converter.cjs on the C++ port (engine/src/logic/hap_convert.cpp).
 import { call } from './binding.mjs';
 
 export const normalizeSettings = (value = {}) => call('hapNormalizeSettings', value);

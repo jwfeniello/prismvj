@@ -11,12 +11,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readPNG } from '../scripts/png.mjs';
-import { createOutputConfig, createScreen } from '../src/output/output-model.js';
-import { generateLTC } from '../src/smpte.js';
+import { createOutputConfig, createScreen } from '../reference/output/output-model.js';
+import { generateLTC } from '../reference/smpte.js';
 import { tones } from './audio-fixtures.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = process.platform !== 'win32' ? 'live inputs are Windows only for now' : !binary && 'native engine not built';
 const fakeNdi = binary && path.join(path.dirname(binary), 'prism_fake_ndi.dll');

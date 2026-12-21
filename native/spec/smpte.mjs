@@ -1,4 +1,4 @@
-// src/smpte.js on the C++ port (engine/src/logic/smpte.cpp). TimecodeInput
+// reference/smpte.js on the C++ port (engine/src/logic/smpte.cpp). TimecodeInput
 // keeps the Web Audio plumbing here; its clock (locking, interpolation,
 // jumps, unlock) runs in C++.
 import { call } from './binding.mjs';

@@ -1,4 +1,4 @@
-// parseISF() of src/fx/isf.js (docs/cpp-port-plan.md, milestone 3B: the ISF
+// parseISF() of reference/fx/isf.js (docs/cpp-port-plan.md, milestone 3B: the ISF
 // browser): one ISF .fs file, and its optional .vs, become a definition the
 // engine's ISF runtime renders. The JSON header becomes params, uniforms,
 // images and passes; the GLSL is translated token by token to GLSL ES 3.00.

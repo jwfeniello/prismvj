@@ -1,5 +1,7 @@
 # Media browser and reconnect
 
+> This describes the Electron app of version 0.2.0. It was removed in the C++ port ([cpp-port-plan.md](cpp-port-plan.md)); its JavaScript is kept in `reference/` for the tests.
+
 The desktop media browser lists mounted drives and common folders, opens folders, moves to their parent, and shows folders plus supported media files. Files enter the composition through the same registered media protocol used by the import dialog and file drops. Browser entries include file size and modification time; browsing does not create media tokens until a file is imported.
 
 Folder listings put folders first and sort names naturally, so `Video 2` precedes `Video 10`. Each listing contains at most 2,000 entries and inspects at most 10,000 directory entries. A truncated result is identified explicitly. Symbolic links and junctions are omitted from listings and recursive reconnect scans.

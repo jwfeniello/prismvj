@@ -1,4 +1,4 @@
-// src/composition.js on the C++ port (engine/src/logic/composition.cpp). Each
+// reference/composition.js on the C++ port (engine/src/logic/composition.cpp). Each
 // call sends the project and merges the edited project back into the caller's
 // object by id (merge.mjs), so edits stay in place; results that name a clip,
 // layer, deck or group come back as the caller's objects.

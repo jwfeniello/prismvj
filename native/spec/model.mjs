@@ -1,4 +1,4 @@
-// src/model.js on the C++ port: the data half (engine/src/logic/model.cpp and
+// reference/model.js on the C++ port: the data half (engine/src/logic/model.cpp and
 // registry.cpp: create*, validateProject, serializeProject, crossfadeGain,
 // effectiveTriggerStyle) with definitions from engine/catalog/fx-catalog.json.
 // Transport runs in C++ (engine/src/logic/transport.cpp): each call sends the

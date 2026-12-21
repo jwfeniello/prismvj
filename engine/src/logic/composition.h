@@ -1,6 +1,6 @@
 // Composition editing (docs/cpp-port-plan.md, milestone 2A): ports of
-// src/composition.js (columns, decks, layers, clip slots, clipboard, groups)
-// and src/persistent-clips.js. They change a project document in place, as
+// reference/composition.js (columns, decks, layers, clip slots, clipboard, groups)
+// and reference/persistent-clips.js. They change a project document in place, as
 // the JavaScript functions change the live project; clips, layers, decks and
 // groups are passed and returned by id. Errors are ModelError (model.h).
 #pragma once

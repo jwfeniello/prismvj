@@ -1,4 +1,4 @@
-// src/output/output-model.js on the C++ port (engine/src/output/output_model.cpp).
+// reference/output/output-model.js on the C++ port (engine/src/output/output_model.cpp).
 import { call } from './binding.mjs';
 
 const constants = call('outputConstants');

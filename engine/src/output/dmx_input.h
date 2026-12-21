@@ -1,5 +1,5 @@
 // Art-Net / sACN input (DMX Shortcuts, docs/cpp-port-plan.md, milestone 2C):
-// a port of DmxReceiver in electron/dmx-network.cjs. DmxInput is the packet
+// a port of DmxReceiver in reference/node/dmx-network.cjs. DmxInput is the packet
 // logic (budget, source merging by priority and sequence, sACN termination,
 // ArtPoll replies) with the clock passed in; DmxReceiver runs it on a UDP
 // socket in a worker thread.

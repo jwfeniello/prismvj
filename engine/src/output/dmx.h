@@ -1,5 +1,5 @@
 // DMX output and input helpers (docs/cpp-port-plan.md, milestone 1F): a port
-// of src/dmx.js. Lumiverses and fixtures are normalized from JSON in the same
+// of reference/dmx.js. Lumiverses and fixtures are normalized from JSON in the same
 // shape; the sampler turns composition pixels into 512-channel universes with
 // the same box filter, ordering, white/amber extraction and gamma tables.
 // tests/dmx.test.mjs runs against this through native/spec.

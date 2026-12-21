@@ -1,5 +1,5 @@
 // Projection-mapping maths (docs/cpp-port-plan.md, milestone 1F): a port of
-// src/output/geometry.js. Homographies, warp grids, slice meshes, polygon
+// reference/output/geometry.js. Homographies, warp grids, slice meshes, polygon
 // triangulation and snapping; no GPU code. tests/output-geometry.test.mjs runs
 // against this through native/spec (PRISM_IMPL=native).
 #pragma once

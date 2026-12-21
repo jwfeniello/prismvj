@@ -15,8 +15,8 @@ import { promisify } from 'node:util';
 import { encodePNG } from '../scripts/png.mjs';
 
 const require = createRequire(import.meta.url);
-const { EngineHost, resolveEngineBinary } = require('../electron/engine-host.cjs');
-const { discoverExecutable } = require('../electron/media-converter.cjs');
+const { EngineHost, resolveEngineBinary } = require('./engine-host.cjs');
+const { discoverExecutable } = require('../reference/node/media-converter.cjs');
 const ffmpeg = await discoverExecutable('ffmpeg').catch(() => null);
 const binary = resolveEngineBinary({ resourcesPath: null });
 const skip = !binary && 'native engine not built';

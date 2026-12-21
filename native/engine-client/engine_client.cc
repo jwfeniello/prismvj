@@ -2,7 +2,7 @@
 // (docs/engine-protocol.md): the shared clock, the status block and the CPU
 // frame ring. The
 // control pipe needs no addon; Node's net module speaks it directly
-// (electron/engine-host.cjs).
+// (tests/engine-host.cjs).
 //
 // Electron's V8 sandbox forbids external ArrayBuffers, so every read copies
 // into a buffer that JavaScript owns.

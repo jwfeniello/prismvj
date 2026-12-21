@@ -228,7 +228,7 @@ class ProjectState : public QObject {
   void forgetOsc() { shortcuts_.forgetOsc(); }
   // A composition value (bpm from MIDI clock, ...), sent as a patch.
   void setCompositionValue(const std::string& key, const json::Value& value);
-  // The Resolume OSC address tree (logic::applyOSC, the port of src/controls.js):
+  // The Resolume OSC address tree (logic::applyOSC, the port of reference/controls.js):
   // changes the project and plays, stops and seeks through the transport.
   // Returns whether the address was handled; selectLayer/selectClip ids for the window.
   bool applyOscControl(const json::Value& message, double now, std::string* selectLayer, std::string* selectClip);

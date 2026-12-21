@@ -5,10 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as jsGeometry from '../src/output/geometry.js';
-import * as jsModel from '../src/output/output-model.js';
+import * as jsGeometry from '../reference/output/geometry.js';
+import * as jsModel from '../reference/output/output-model.js';
 
-const built = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('../electron/native/prism_spec.node', import.meta.url)),
+const built = [process.env.PRISM_SPEC_PATH, fileURLToPath(new URL('./native/prism_spec.node', import.meta.url)),
   fileURLToPath(new URL('../native/spec/build/Release/prism_spec.node', import.meta.url))].some(file => file && existsSync(file));
 const skip = !built && 'spec binding not built (node scripts/build-native.mjs spec)';
 const native = built ? { geometry: await import('../native/spec/geometry.mjs'), model: await import('../native/spec/output-model.mjs') } : null;
@@ -113,7 +113,7 @@ test('output model: normalized configurations match the JavaScript module', { sk
 });
 
 test('dmx: normalized patches and sampled universes match the JavaScript module byte for byte', { skip }, async () => {
-  const js = await import('../src/dmx.js'), cpp = await import('../native/spec/dmx.mjs');
+  const js = await import('../reference/dmx.js'), cpp = await import('../native/spec/dmx.mjs');
   const next = random(23);
   const pick = list => list[Math.floor(next() * list.length)];
   for (let round = 0; round < 40; round++) {
@@ -142,7 +142,7 @@ test('dmx: normalized patches and sampled universes match the JavaScript module 
 
 test('dmx-network codec: Art-Net and sACN packets match byte for byte and decode the same', { skip }, async () => {
   const { createRequire } = await import('node:module');
-  const js = createRequire(import.meta.url)('../electron/dmx-network.cjs'), cpp = await import('../native/spec/dmx-packets.mjs');
+  const js = createRequire(import.meta.url)('../reference/node/dmx-network.cjs'), cpp = await import('../native/spec/dmx-packets.mjs');
   const next = random(31);
   const pick = list => list[Math.floor(next() * list.length)];
   const bytes = length => Uint8Array.from({ length }, () => Math.floor(next() * 256));
@@ -173,8 +173,8 @@ test('dmx-network codec: Art-Net and sACN packets match byte for byte and decode
 });
 
 test('smpte: timecode maths, LTC audio sample for sample and the LTC decoder match the JavaScript modules', { skip }, async () => {
-  const js = await import('../src/smpte.js'), cpp = await import('../native/spec/smpte.mjs');
-  const jsDecoder = (await import('../public/ltc-worklet.js')).PrismLTCDecoder, cppDecoder = (await import('../native/spec/ltc-worklet.mjs')).PrismLTCDecoder;
+  const js = await import('../reference/smpte.js'), cpp = await import('../native/spec/smpte.mjs');
+  const jsDecoder = (await import('../reference/ltc-worklet.js')).PrismLTCDecoder, cppDecoder = (await import('../native/spec/ltc-worklet.mjs')).PrismLTCDecoder;
   const next = random(41);
   const pick = list => list[Math.floor(next() * list.length)];
   const fpsList = [23.976, 24, 25, 29.97, 30, 59.94, 60, 0, -5, 'x', 120.5, NaN];
@@ -210,7 +210,7 @@ test('smpte: timecode maths, LTC audio sample for sample and the LTC decoder mat
 });
 
 test('track triggers: normalization, matching, player choice and clip positions match the JavaScript module', { skip }, async () => {
-  const js = await import('../src/track-triggers.js'), cpp = await import('../native/spec/track-triggers.mjs');
+  const js = await import('../reference/track-triggers.js'), cpp = await import('../native/spec/track-triggers.mjs');
   const next = random(53);
   const pick = list => list[Math.floor(next() * list.length)];
   const titles = ['Strobe', '  strobe ', 'STROBE', 'Ça va', 'ÇA  VA', 'Ünïcode  Track', 'ünïcode track', '', 'x'.repeat(250)];
@@ -234,7 +234,7 @@ test('track triggers: normalization, matching, player choice and clip positions 
 });
 
 test('model: validated and serialized projects match the JavaScript module', { skip }, async () => {
-  const js = await import('../src/model.js'), cpp = await import('../native/spec/model.mjs');
+  const js = await import('../reference/model.js'), cpp = await import('../native/spec/model.mjs');
   const next = random(67);
   const pick = list => list[Math.floor(next() * list.length)];
   const value = () => pick([undefined, null, 'x', -5, 0, 0.5, 1, 3, 99999, true, false, {}, [], 'screen', 'Add', 'isf:wipe', '#00ff00', '#00FF00aa']);
@@ -279,7 +279,7 @@ test('model: validated and serialized projects match the JavaScript module', { s
 });
 
 test('transport: random operation sequences produce the same frames, states and project changes', { skip }, async () => {
-  const js = await import('../src/model.js'), cpp = await import('../native/spec/model.mjs');
+  const js = await import('../reference/model.js'), cpp = await import('../native/spec/model.mjs');
   const next = random(79);
   const pick = list => list[Math.floor(next() * list.length)];
   const frameView = frames => frames.map(({ layer, clip, ...rest }) => ({ layer: layer.id, clip: clip.id, ...rest }));
@@ -340,8 +340,8 @@ test('transport: random operation sequences produce the same frames, states and 
 });
 
 test('composition: random editing sequences leave the same projects, results and errors', { skip }, async () => {
-  const jsModel = await import('../src/model.js');
-  const js = { ...await import('../src/composition.js'), ...await import('../src/persistent-clips.js') };
+  const jsModel = await import('../reference/model.js');
+  const js = { ...await import('../reference/composition.js'), ...await import('../reference/persistent-clips.js') };
   const cpp = { ...await import('../native/spec/composition.mjs'), ...await import('../native/spec/persistent-clips.mjs') };
   const next = random(97);
   const pick = list => list[Math.floor(next() * list.length)];
@@ -413,7 +413,7 @@ test('composition: random editing sequences leave the same projects, results and
 });
 
 test('animation: animators and applyAnimations give the same values frame by frame', { skip }, async () => {
-  const js = { ...await import('../src/animation.js'), ...await import('../src/automation.js'), model: await import('../src/model.js') };
+  const js = { ...await import('../reference/animation.js'), ...await import('../reference/automation.js'), model: await import('../reference/model.js') };
   const cpp = { ...await import('../native/spec/animation.mjs'), ...await import('../native/spec/automation.mjs'), model: await import('../native/spec/model.mjs') };
   const next = random(113);
   const pick = list => list[Math.floor(next() * list.length)];
@@ -461,7 +461,7 @@ test('animation: animators and applyAnimations give the same values frame by fra
 });
 
 test('controls: random OSC messages change projects and call back the same way', { skip }, async () => {
-  const js = { ...(await import('../src/model.js')), ...(await import('../src/controls.js')) };
+  const js = { ...(await import('../reference/model.js')), ...(await import('../reference/controls.js')) };
   const cpp = { ...(await import('../native/spec/model.mjs')), ...(await import('../native/spec/controls.mjs')) };
   const next = random(131);
   const pick = list => list[Math.floor(next() * list.length)];
@@ -525,7 +525,7 @@ test('controls: random OSC messages change projects and call back the same way',
 
 test('osc codec: packets, bundles and damaged bytes parse the same; arguments encode byte for byte', { skip }, async () => {
   const { createRequire } = await import('node:module');
-  const js = createRequire(import.meta.url)('../electron/osc.cjs'), cpp = await import('../native/spec/osc.mjs');
+  const js = createRequire(import.meta.url)('../reference/node/osc.cjs'), cpp = await import('../native/spec/osc.mjs');
   const next = random(173);
   const pick = list => list[Math.floor(next() * list.length)];
   const outcome = run => { try { return { value: run() }; } catch (error) { return { error: error.constructor.name, message: error.message }; } };
@@ -585,9 +585,9 @@ test('osc codec: packets, bundles and damaged bytes parse the same; arguments en
 });
 
 test('controllers: APC protocol and manager match over random MIDI streams, port changes and refused sends', { skip }, async () => {
-  const js = { ...(await import('../src/controllers/apc.js')), ...(await import('../src/controllers/manager.js')) };
+  const js = { ...(await import('../reference/controllers/apc.js')), ...(await import('../reference/controllers/manager.js')) };
   const cpp = { ...(await import('../native/spec/apc.mjs')), ...(await import('../native/spec/controller-manager.mjs')) };
-  const model = await import('../src/model.js');
+  const model = await import('../reference/model.js');
   const next = random(211);
   const pick = list => list[Math.floor(next() * list.length)];
   const byte = () => Math.floor(next() * 256);
@@ -698,7 +698,7 @@ test('controllers: APC protocol and manager match over random MIDI streams, port
 test('dmx input: Art-Net and sACN merging, budgets and ArtPoll replies match DmxReceiver over loopback', { skip }, async () => {
   const { createRequire } = await import('node:module');
   const dgram = await import('node:dgram');
-  const js = createRequire(import.meta.url)('../electron/dmx-network.cjs');
+  const js = createRequire(import.meta.url)('../reference/node/dmx-network.cjs');
   const { call, callWith } = await import('../native/spec/binding.mjs');
   const next = random(307);
   const pick = list => list[Math.floor(next() * list.length)];
@@ -791,8 +791,8 @@ test('dmx input: Art-Net and sACN merging, budgets and ArtPoll replies match Dmx
 });
 
 test('shortcuts: random key presses drive the same parameters and actions as ShortcutManager', { skip }, async () => {
-  const js = await import('../src/model.js');
-  const { ShortcutManager, describeInput } = await import('../src/ui/shortcuts.js');
+  const js = await import('../reference/model.js');
+  const { ShortcutManager, describeInput } = await import('../reference/ui/shortcuts.js');
   await import('../native/spec/model.mjs');  // loads the catalog into the binding
   const { call } = await import('../native/spec/binding.mjs');
   const next = random(509);
@@ -837,8 +837,8 @@ test('shortcuts: random key presses drive the same parameters and actions as Sho
 });
 
 test('shortcuts: random OSC and DMX input drives the same parameters and actions as ShortcutManager', { skip }, async () => {
-  const js = await import('../src/model.js');
-  const { ShortcutManager } = await import('../src/ui/shortcuts.js');
+  const js = await import('../reference/model.js');
+  const { ShortcutManager } = await import('../reference/ui/shortcuts.js');
   await import('../native/spec/model.mjs');
   const { call } = await import('../native/spec/binding.mjs');
   const next = random(613);
@@ -888,7 +888,7 @@ test('shortcuts: random OSC and DMX input drives the same parameters and actions
 test('pro dj link: packet parsing, announce, interface choice and database messages match the JavaScript module', { skip }, async () => {
   const { createRequire } = await import('node:module');
   const { EventEmitter } = await import('node:events');
-  const js = createRequire(import.meta.url)('../electron/prolink.cjs'), cpp = await import('../native/spec/prolink.mjs');
+  const js = createRequire(import.meta.url)('../reference/node/prolink.cjs'), cpp = await import('../native/spec/prolink.mjs');
   const next = random(131);
   const pick = list => list[Math.floor(next() * list.length)];
   const buffer = length => { const b = Buffer.from(Array.from({ length }, () => Math.floor(next() * 256))); if (next() < 0.9) js.HEADER.copy(b, 0); return b; };
@@ -930,9 +930,9 @@ test('pro dj link: packet parsing, announce, interface choice and database messa
     { id: 12, title: 'Strobe', bpm: 128, duration: 600 });
 });
 
-test('hap converter: settings, filter chains, output sizes and FFmpeg arguments match electron/hap-converter.cjs', { skip }, async () => {
+test('hap converter: settings, filter chains, output sizes and FFmpeg arguments match reference/node/hap-converter.cjs', { skip }, async () => {
   const { createRequire } = await import('node:module');
-  const js = createRequire(import.meta.url)('../electron/hap-converter.cjs'), cpp = await import('../native/spec/hap-converter.mjs');
+  const js = createRequire(import.meta.url)('../reference/node/hap-converter.cjs'), cpp = await import('../native/spec/hap-converter.mjs');
   const next = random(173);
   const pick = list => list[Math.floor(next() * list.length)];
   const maybe = (value, odds = 0.7) => next() < odds ? value : undefined;
@@ -974,9 +974,9 @@ test('hap converter: settings, filter chains, output sizes and FFmpeg arguments 
   assert.equal(cpp.progressSeconds('out_time=00:00:02.5'), null);
 });
 
-test('isf: the bundled ISF effects and generated shaders translate exactly as src/fx/isf.js does', { skip }, async () => {
-  const js = await import('../src/fx/isf.js'), cpp = await import('../native/spec/isf.mjs');
-  const { MANUAL_ISF_EFFECTS } = await import('../src/fx/manual-effects.js');
+test('isf: the bundled ISF effects and generated shaders translate exactly as reference/fx/isf.js does', { skip }, async () => {
+  const js = await import('../reference/fx/isf.js'), cpp = await import('../native/spec/isf.mjs');
+  const { MANUAL_ISF_EFFECTS } = await import('../reference/fx/manual-effects.js');
   const corpus = MANUAL_ISF_EFFECTS.map(({ name, text, id }) => ({ text, options: { fileName: name, id } }));
   // Generated headers over a body that exercises the GLSL rewrites.
   const body = `#version 120
@@ -1027,8 +1027,8 @@ void main() {
 });
 
 test('shortcuts: random MIDI input, feedback and clock match ShortcutManager', { skip }, async () => {
-  const js = await import('../src/model.js');
-  const { ShortcutManager, describeInput } = await import('../src/ui/shortcuts.js');
+  const js = await import('../reference/model.js');
+  const { ShortcutManager, describeInput } = await import('../reference/ui/shortcuts.js');
   await import('../native/spec/model.mjs');
   const { call } = await import('../native/spec/binding.mjs');
   const next = random(727);

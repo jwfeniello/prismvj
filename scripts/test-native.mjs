@@ -18,7 +18,7 @@ const SUITES = ['tests/engine.webgl.test.mjs', 'tests/blends.webgl.test.mjs', 't
   // 1F: Advanced Output screens through the native mapper.
   'tests/output-mapper.webgl.test.mjs'];
 
-const { resolveEngineBinary } = createRequire(import.meta.url)('../electron/engine-host.cjs');
+const { resolveEngineBinary } = createRequire(import.meta.url)('../tests/engine-host.cjs');
 if (!resolveEngineBinary({ resourcesPath: null })) {
   console.error('The native engine is not built: set PRISM_ENGINE_PATH or build engine/ into engine/build.');
   process.exit(1);

@@ -1,4 +1,4 @@
-// What CDJs do to the composition (followProLink in src/app.js): the tempo
+// What CDJs do to the composition (followProLink in the Electron app's app.js): the tempo
 // and beat of the master player, and track triggers: "when this song plays,
 // play this clip in sync". Player states arrive about 20 times a second;
 // between them the playheads run on.
