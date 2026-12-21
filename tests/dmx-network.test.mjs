@@ -171,10 +171,13 @@ test('Art-Net loopback delivers frames, coalesces bursts and rate-limits', async
 
     const start = Date.now(), burst = sender.stats.sent;
     let frames = 0;
-    while (Date.now() - start < 300) { sender.send(3, new Uint8Array(512).fill(10 + frames++ % 200)); await delay(2); }
+    // Yield without a timer between sends: Windows timers can be 15 ms coarse,
+    // which would leave too few sends to show the rate limit.
+    while (Date.now() - start < 300 || frames < 50) { sender.send(3, new Uint8Array(512).fill(10 + frames++ % 200)); await new Promise(resolve => setImmediate(resolve)); }
+    const elapsed = Date.now() - start;
     await delay(60);
-    assert.ok(frames > 20, `sent ${frames} frames`);
-    assert.ok(sender.stats.sent - burst <= Math.ceil(360 / 50) + 1, `transmitted ${sender.stats.sent - burst}`);
+    assert.ok(frames >= 50, `sent ${frames} frames`);
+    assert.ok(sender.stats.sent - burst <= Math.ceil((elapsed + 60) / 50) + 1, `transmitted ${sender.stats.sent - burst} in ${elapsed + 60} ms`);
     assert.equal(receiver.stats.rejected, 0);
   } finally { await sender.stop(); await receiver.stop(); }
 });
