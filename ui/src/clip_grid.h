@@ -32,8 +32,13 @@ class ClipGrid : public QAbstractScrollArea {
 
   // Lays the rows out again from the project.
   void rebuild();
-  // Shows what plays now.
+  // Shows what plays now, and anything else that has changed.
   void refreshPlayback();
+  // The same, ten times a second: draws only where the playing clips are,
+  // unless something else has changed since. All of it each time would hold
+  // up the monitors, which this window draws too.
+  void followPlayback();
+  void valuesChanged() { changed_ = true; }
 
   // Layers, top first; layers of a closed group are left out.
   int rowCount() const { return static_cast<int>(layers_.size()); }
@@ -167,6 +172,10 @@ class ClipGrid : public QAbstractScrollArea {
   QHash<QString, QPixmap> pictures_;
   QHash<QString, QByteArray> waves_;
   double level_ = 0;
+  bool changed_ = false;  // values, since the last full drawing
+  std::string drawn_;     // what played and was selected then
+  QRegion painting_;      // what paintEvent draws
+  std::string playbackState() const;
   Hit pressed_, hover_, drop_;
   QPoint pressedAt_;
   std::string heldLayer_, heldClip_;

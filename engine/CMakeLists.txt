@@ -96,6 +96,7 @@ add_library(prism_logic STATIC
   src/logic/registry.cpp
   src/logic/model.cpp
   src/logic/transport.cpp
+  src/logic/playback.cpp
   src/logic/composition.cpp
   src/logic/animation.cpp
   src/logic/prolink.cpp
@@ -174,7 +175,7 @@ if(PRISM_GPU)
   if(WIN32)
     target_link_libraries(prism_core PUBLIC user32 gdi32 shcore dxgi d3d11)
   endif()
-  target_sources(prism_core PRIVATE src/core/catalog.cpp src/core/compositor.cpp src/core/isf.cpp src/media/image_decoder.cpp src/media/text_animator.cpp src/media/hap.cpp src/media/dxv.cpp src/media/gif.cpp src/media/image_sequence.cpp src/media/frame_prefetch.cpp src/media/png_writer.cpp src/output/mapper.cpp src/output/display_windows.cpp src/media/canvas2d.cpp src/output/ndi.cpp src/media/live_input.cpp)
+  target_sources(prism_core PRIVATE src/core/catalog.cpp src/core/compositor.cpp src/core/isf.cpp src/media/image_decoder.cpp src/media/text_animator.cpp src/media/hap.cpp src/media/dxv.cpp src/media/gif.cpp src/media/image_sequence.cpp src/media/frame_prefetch.cpp src/media/png_writer.cpp src/output/mapper.cpp src/output/display_windows.cpp src/output/display_clock.cpp src/media/canvas2d.cpp src/output/ndi.cpp src/media/live_input.cpp)
   # NDI: the MIT-licensed headers only; the runtime is the one the user installed.
   target_include_directories(prism_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../native/video/vendor/ndi)
   target_link_libraries(prism_core PRIVATE prism_spout_vendor mf mfplat mfreadwrite mfuuid propsys)

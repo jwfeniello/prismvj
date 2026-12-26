@@ -7,6 +7,7 @@
 #include <QDataStream>
 #include <QHeaderView>
 #include <QPlainTextEdit>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalSpy>
@@ -19,6 +20,10 @@
 #include <QTcpSocket>
 #include <QUrlQuery>
 #include <QtTest>
+
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 #include "animation_editor.h"
 #include "animation_strip.h"
@@ -37,6 +42,7 @@
 #include "protocol/base64.h"
 #include "logic/registry.h"
 #include "effect_presets.h"
+#include "logic/playback.h"
 #include "main_window.h"
 #include "platform/clock.h"
 #include "platform/shared_memory.h"
@@ -47,8 +53,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#include <d3d11_1.h>
 #endif
 #include "rows.h"
+#include "texture_monitor.h"
 #include "theme.h"
 
 using namespace prism;
@@ -408,6 +416,296 @@ class UiTests : public QObject {
     QVERIFY(times[times.size() / 2] < 34);
   }
 
+  // What an audience sees of a movie: which of its frames each engine frame
+  // shows, while the interface does what it does in use. Only with
+  // PRISM_UI_PACING=<movie>, 60 frames a second, whose picture is eight
+  // stripes with the bits of the frame's number (docs/cpp-port-plan.md, section 7).
+  void pacing() {
+    if (!qEnvironmentVariableIsSet("PRISM_UI_PACING")) QSKIP("PRISM_UI_PACING is not set");
+    MainWindow window;
+    window.resize(1600, 960);
+    window.show();
+    ProjectState& state = window.state();
+    state.setCompositionSize(640, 360);
+    const std::string top = window.clipGrid()->layerAt(0);
+    state.setLayerValue(top, "blend", "normal");
+    state.setLayerValue(top, "opacity", 1.0);
+    QString error;
+    const std::string movie = QDir::toNativeSeparators(qEnvironmentVariable("PRISM_UI_PACING")).toStdString();
+    const std::string clip = state.placeMedia(top, 5, "video", movie, "count", &error), other = state.placeMedia(top, 6, "video", movie, "other", &error);
+    QVERIFY2(!clip.empty() && !other.empty(), qPrintable(error));
+    for (const std::string& id : {clip, other}) state.setClipValue(top, id, "duration", 8);
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = qEnvironmentVariable("PRISM_ENGINE_ADAPTER", QStringLiteral("hardware"));
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    QVERIFY(window.engine().requestSync(protocol::Command::MonitorSubscribe, json::Object{{"view", "program"}, {"maxRate", 1000}, {"transport", "ring"}}, &error).isObject());
+    state.trigger(top, clip, window.now());
+    QTest::qWait(4000);  // opened, decoded, and the clip bank has its pictures
+
+    // Every engine frame, read by a thread of its own: this one is the interface.
+    struct Seen { double stamp; int number; std::uint64_t frame; };
+    std::vector<Seen> seen;
+    std::mutex guard;
+    std::atomic<bool> stop{false};
+    const std::string frames = window.engine().framesName().toStdString();
+    std::thread reader([&] {
+      platform::SharedMemory ring = platform::SharedMemory::open(frames, ring::regionSize(1920 * 1080));
+      std::vector<std::uint8_t> pixels(640 * 360 * 4);
+      double last = 0;
+      while (!stop) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ring::Snapshot shot;
+        if (!ring::readNewest(ring.data(), pixels.data(), pixels.size(), shot) || shot.stamp <= last) continue;
+        last = shot.stamp;
+        int number = 0;
+        for (int bit = 0; bit < 8; ++bit)
+          if (pixels[(static_cast<std::size_t>(shot.height / 2) * shot.width + shot.width * (2 * static_cast<std::size_t>(bit) + 1) / 16) * 4] > 128) number |= 1 << bit;
+        std::lock_guard lock(guard);
+        seen.push_back({shot.stamp, number, shot.frame});
+      }
+    });
+    const auto closing = qScopeGuard([&] { stop = true; reader.join(); });
+    QStringList failed;
+    const auto measure = [&](const QString& name, int ms, const std::function<void(int)>& each) {
+      QTest::qWait(300);
+      { std::lock_guard lock(guard); seen.clear(); }
+      QElapsedTimer clock;
+      clock.start();
+      for (int step = 0; clock.elapsed() < ms; ++step) each(step);
+      std::vector<Seen> list;
+      { std::lock_guard lock(guard); list = seen; }
+      int wrong = 0, back = 0, counted = 0, late = 0;
+      double worst = 0, longest = 0;
+      for (std::size_t i = 1; i < list.size(); ++i) {
+        const double gap = list[i].stamp - list[i - 1].stamp;
+        const double off = std::remainder(list[i].number - list[i - 1].number - gap * 60, 256);
+        longest = std::max(longest, gap * 1000);
+        late += gap > 1.5 / 60;
+        if (std::abs(off) > 24) { if (std::abs(off) < 40) continue; }  // the end of the movie: 480 is 224 past 256
+        ++counted;
+        const double step = std::remainder(list[i].number - list[i - 1].number, 256);
+        back += step < 0;
+        if (std::abs(off) > 0.75) ++wrong;
+        worst = std::max(worst, std::abs(off));
+      }
+      const double share = counted ? 100.0 * wrong / counted : 100;
+      qInfo().noquote() << QStringLiteral("%1: %2 frames, %3% not one step on (worst %4 frames off, %5 backwards), %6 late engine frames, longest gap %7 ms")
+                               .arg(name, -34).arg(counted).arg(share, 0, 'f', 1).arg(worst, 0, 'f', 1).arg(back).arg(late).arg(longest, 0, 'f', 1);
+      if (share > 2) failed << name;
+    };
+    const auto idle = [](int) { QTest::qWait(50); };
+    measure(QStringLiteral("nothing else"), 6000, idle);
+    measure(QStringLiteral("the interface busy 120 ms a second"), 6000, [](int) { QTest::qWait(880); QThread::msleep(120); });
+    const auto select = [&](const std::string& id) { emit window.clipGrid()->clipSelected(QString::fromStdString(top), QString::fromStdString(id)); };
+    select(clip);
+    measure(QStringLiteral("the playing clip in the preview"), 6000, idle);
+    select(other);
+    measure(QStringLiteral("another movie in the preview"), 6000, idle);
+    const auto effects = window.browser()->videoEffects()->tree()->findItems(QStringLiteral("*"), Qt::MatchWildcard | Qt::MatchRecursive);
+    int at = 0;
+    measure(QStringLiteral("effects clicked through"), 8000, [&](int) {
+      emit window.browser()->videoEffects()->tree()->itemClicked(effects[at++ % effects.size()], 0);
+      QTest::qWait(250);
+    });
+    std::vector<std::string> placed;
+    measure(QStringLiteral("clips placed and edited"), 6000, [&](int step) {
+      if (step % 4 == 0 && state.columns() > 7) { const std::string id = state.placeSource(window.clipGrid()->layerAt(1), 5 + step / 4 % 3, step % 8 ? "gradient" : "solid", &error); if (!id.empty()) placed.push_back(id); }
+      state.setLayerValue(window.clipGrid()->layerAt(1), "opacity", 0.0);
+      QTest::qWait(250);
+    });
+    QVERIFY2(failed.isEmpty(), qPrintable(failed.join(QStringLiteral("; "))));
+  }
+
+  // The pictures the monitor's shared textures hold when they are announced:
+  // each one the frame it says it is, not what the texture held before, while
+  // the graphics card is busy. Only with PRISM_UI_PACING, as pacing().
+  void monitorPictures() {
+#ifndef _WIN32
+    QSKIP("Windows only");
+#else
+    if (!qEnvironmentVariableIsSet("PRISM_UI_PACING")) QSKIP("PRISM_UI_PACING is not set");
+    MainWindow window;
+    window.show();
+    ProjectState& state = window.state();
+    state.setCompositionSize(1920, 1080);
+    QString error;
+    const std::string top = window.clipGrid()->layerAt(0);
+    state.setLayerValue(top, "blend", "normal");
+    state.setLayerValue(top, "opacity", 1.0);
+    // The layers under the movie are the load.
+    for (int row = 1; row < window.clipGrid()->rowCount(); ++row)
+      for (const char* effect : {"blur", "colorize", "blur"}) state.addEffect(ProjectState::layerPath(window.clipGrid()->layerAt(row)), effect, &error);
+    const std::string clip = state.placeMedia(top, 5, "video", QDir::toNativeSeparators(qEnvironmentVariable("PRISM_UI_PACING")).toStdString(), "count", &error);
+    QVERIFY2(!clip.empty(), qPrintable(error));
+    state.setClipValue(top, clip, "duration", 8);
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = QStringLiteral("hardware");
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    state.trigger(top, clip, window.now());
+    QTest::qWait(3000);
+    ID3D11Device* device = nullptr;
+    ID3D11DeviceContext* context = nullptr;
+    ID3D11Device1* opener = nullptr;
+    QVERIFY(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context)));
+    QVERIFY(SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&opener))));
+    ID3D11Texture2D* staging = nullptr;
+    struct Seen { double stamp; int number; double age; };
+    std::vector<Seen> seen;
+    const auto look = connect(&window.engine(), &EngineConnection::event, &window, [&](int type, const json::Value& body) {
+      if (type != static_cast<int>(protocol::Event::MonitorFrame)) return;
+      const HANDLE handle = reinterpret_cast<HANDLE>(std::strtoull(body.find("handle")->asString().c_str(), nullptr, 16));
+      ID3D11Texture2D* shared = nullptr;
+      D3D11_MAPPED_SUBRESOURCE mapped{};
+      if (SUCCEEDED(opener->OpenSharedResource1(handle, IID_PPV_ARGS(&shared)))) {
+        D3D11_TEXTURE2D_DESC desc{};
+        shared->GetDesc(&desc);
+        if (!staging) {
+          desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.MiscFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+          device->CreateTexture2D(&desc, nullptr, &staging);
+        }
+        context->CopyResource(staging, shared);
+        if (SUCCEEDED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+          const auto* row = static_cast<const std::uint8_t*>(mapped.pData) + static_cast<std::size_t>(mapped.RowPitch) * (desc.Height / 2);
+          int number = 0;
+          for (std::size_t bit = 0; bit < 8; ++bit) if (row[desc.Width * (2 * bit + 1) / 16 * 4] > 128) number |= 1 << bit;
+          const double stamp = body.find("stamp")->asNumber();
+          seen.push_back({stamp, number, platform::now() - stamp});
+          context->Unmap(staging, 0);
+        }
+        shared->Release();
+      }
+      CloseHandle(handle);
+      window.engine().send(protocol::Command::MonitorRelease, json::Object{{"slot", *body.find("slot")}});
+    });
+    QVERIFY(window.engine().requestSync(protocol::Command::MonitorSubscribe, json::Object{{"view", "program"}, {"maxRate", 60}, {"transport", "texture"}}, &error).isObject());
+    QTest::qWait(6000);
+    disconnect(look);
+    window.engine().requestSync(protocol::Command::MonitorUnsubscribe, json::Object{{"view", "program"}}, &error);
+    int old = 0, counted = 0;
+    std::vector<double> ages;
+    for (std::size_t i = 1; i < seen.size(); ++i) {
+      const double off = std::remainder(seen[i].number - seen[i - 1].number - (seen[i].stamp - seen[i - 1].stamp) * 60, 256);
+      if (std::abs(off) > 24 && std::abs(off) < 40) continue;  // the end of the movie
+      ++counted;
+      ages.push_back(seen[i].age * 1000);
+      if (std::abs(off) > 0.75) ++old;
+    }
+    std::sort(ages.begin(), ages.end());
+    EngineStatus status;
+    const auto levels = status.open(window.engine().statusName(), &error) ? status.read() : std::nullopt;
+    qInfo().noquote() << QStringLiteral("%1 pictures, %2 not the frame announced; read %3 ms after the frame began (99%: %4 ms); GPU %5 ms a frame")
+                             .arg(counted).arg(old).arg(ages.empty() ? 0 : ages[ages.size() / 2], 0, 'f', 1).arg(ages.empty() ? 0 : ages[ages.size() * 99 / 100], 0, 'f', 1).arg(levels ? levels->gpuMs : 0, 0, 'f', 1);
+    if (staging) staging->Release();
+    opener->Release();
+    context->Release();
+    device->Release();
+    QVERIFY(counted > 300);
+    QCOMPARE(old, 0);
+#endif
+  }
+
+  // How many of the engine's frames the two monitors show, and how long this
+  // thread is ever away from them. With PRISM_UI_PACING, on a real window
+  // system: the others have no shared textures.
+  void monitorsKeepUp() {
+    if (!qEnvironmentVariableIsSet("PRISM_UI_PACING")) QSKIP("PRISM_UI_PACING is not set");
+    if (QGuiApplication::platformName() != QLatin1String("windows")) QSKIP("Shared textures need the windows platform");
+    MainWindow window;
+    window.resize(1600, 960);
+    window.preferences().monitorRate = 60;
+    window.show();
+    ProjectState& state = window.state();
+    state.setCompositionSize(1920, 1080);
+    QString error;
+    const std::string top = window.clipGrid()->layerAt(0);
+    const std::string clip = state.placeMedia(top, 5, "video", QDir::toNativeSeparators(qEnvironmentVariable("PRISM_UI_PACING")).toStdString(), "count", &error);
+    QVERIFY2(!clip.empty(), qPrintable(error));
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = QStringLiteral("hardware");
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    QCOMPARE(window.monitorTransport(), QStringLiteral("texture"));
+    state.trigger(top, clip, window.now());
+    QTest::qWait(4000);
+    int announced = 0;
+    connect(&window.engine(), &EngineConnection::event, &window, [&](int type, const json::Value& body) { announced += type == static_cast<int>(protocol::Event::MonitorFrame) && str(body.find("view")) == QLatin1String("program"); });
+    std::vector<double> shown;
+    connect(window.monitor(), &FrameMonitor::frameShown, &window, [&] { shown.push_back(platform::now()); });
+    // The refreshes of the display, as this process hears of them.
+    std::mutex refreshMutex;
+    std::vector<double> refreshes;
+    std::atomic<bool> done{false};
+    std::thread display([&] {
+      ID3D11Device* device = nullptr;
+      IDXGIDevice* dxgi = nullptr;
+      IDXGIAdapter* adapter = nullptr;
+      IDXGIOutput* output = nullptr;
+      if (SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)) &&
+          SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi))) && SUCCEEDED(dxgi->GetAdapter(&adapter)) && SUCCEEDED(adapter->EnumOutputs(0, &output)))
+        while (!done && SUCCEEDED(output->WaitForVBlank())) { std::lock_guard lock(refreshMutex); refreshes.push_back(platform::now()); }
+      for (IUnknown* object : std::initializer_list<IUnknown*>{output, adapter, dxgi, device}) if (object) object->Release();
+    });
+    const auto closed = qScopeGuard([&] { done = true; display.join(); });
+    double beat = platform::now(), away = 0;
+    int slow = 0;
+    QTimer pulse;
+    pulse.setTimerType(Qt::PreciseTimer);
+    connect(&pulse, &QTimer::timeout, &window, [&] { const double at = platform::now(); away = std::max(away, at - beat); slow += at - beat > 0.025; beat = at; });
+    pulse.start(1);
+    const auto measure = [&](const char* name) {
+      QTest::qWait(300);
+      const TextureMonitor* preview = window.monitors()->preview()->textures();
+      announced = 0; shown.clear(); away = 0; slow = 0; beat = platform::now();
+      const std::uint64_t before = preview ? preview->framesShown() : 0;
+      { std::lock_guard lock(refreshMutex); refreshes.clear(); }
+      QElapsedTimer clock;
+      clock.start();
+      // Not QTest::qWait: it sleeps 10 ms at a time.
+      QEventLoop loop;
+      QTimer::singleShot(qEnvironmentVariableIntValue("PRISM_UI_PACING_MS") > 0 ? qEnvironmentVariableIntValue("PRISM_UI_PACING_MS") : 5000, &loop, &QEventLoop::quit);
+      loop.exec();
+      const double seconds = static_cast<double>(clock.elapsed()) / 1000;
+      int uneven = 0;
+      for (std::size_t i = 1; i < shown.size(); ++i) uneven += shown[i] - shown[i - 1] > 0.026;
+      // Refreshes that show nothing new, and where in them the pictures come.
+      int without = 0;
+      std::vector<double> after;
+      {
+        std::lock_guard lock(refreshMutex);
+        for (std::size_t i = 1; i < refreshes.size(); ++i) {
+          const auto first = std::lower_bound(shown.begin(), shown.end(), refreshes[i - 1]);
+          if (first == shown.end() || *first >= refreshes[i]) ++without;
+          else after.push_back((*first - refreshes[i - 1]) * 1000);
+        }
+        std::sort(after.begin(), after.end());
+        if (!after.empty()) qInfo().noquote() << QStringLiteral("  %1 of %2 refreshes without a new picture; pictures come %3 / %4 / %5 ms after one (5%, half, 95%)").arg(without).arg(refreshes.size()).arg(after[after.size() / 20], 0, 'f', 1).arg(after[after.size() / 2], 0, 'f', 1).arg(after[after.size() * 19 / 20], 0, 'f', 1);
+      }
+      qInfo().noquote() << QStringLiteral("%1: %2 frames a second announced, %3 shown (%4 gaps over a frame and a half), preview %5; this thread away %6 ms at most, %7 times over 25 ms")
+                               .arg(QLatin1String(name), -28).arg(announced / seconds, 0, 'f', 1).arg(static_cast<double>(shown.size()) / seconds, 0, 'f', 1).arg(uneven)
+                               .arg(preview ? static_cast<double>(preview->framesShown() - before) / seconds : 0, 0, 'f', 1).arg(away * 1000, 0, 'f', 1).arg(slow);
+      return static_cast<double>(shown.size()) / seconds;
+    };
+    QVERIFY(measure("nothing selected") > 55);
+    emit window.clipGrid()->clipSelected(QString::fromStdString(top), QString::fromStdString(clip));
+    QVERIFY(measure("the playing clip selected") > 55);
+    // Another size: the slots of the one before are still held.
+    state.setCompositionSize(1280, 720);
+    QVERIFY(measure("the composition resized") > 55);
+    if (const QString shot = qEnvironmentVariable("PRISM_UI_SCREENSHOT"); !shot.isEmpty()) {
+      QVERIFY(window.grab().save(shot));
+      QVERIFY(window.monitors()->preview()->picture().save(QString(shot).replace(QStringLiteral(".png"), QStringLiteral("-preview.png"))));
+      QVERIFY(window.monitor()->image().save(QString(shot).replace(QStringLiteral(".png"), QStringLiteral("-output.png"))));
+    }
+  }
+
   // The stability run of docs/ACCEPTANCE.md (V16), only when asked for:
   //   PRISM_UI_SOAK_MINUTES=120 PRISM_UI_SOAK_MEDIA=<folder with three movies> PRISM_UI_SOAK_LOG=<file.csv>
   // Three 1080p movies with sound (the master is at 0), two effects a layer
@@ -564,6 +862,84 @@ class UiTests : public QObject {
 
   // tests/ui/editing.spec.js and persistent-clips.spec.js: the clipboard,
   // several clips at once, decks and columns while clips play, clips on every deck.
+  // The engine moves clips on between the interface's messages, to where the
+  // transport has them at the next.
+  void clipsGoOnBetweenMessages() {
+    const auto places = [](const json::Value& frame) {
+      std::map<std::string, double> out;
+      for (const json::Value& voice : frame.find("voices")->asArray()) out[str(voice.find("voiceId")).toStdString()] = voice.find("position")->asNumber();
+      return out;
+    };
+    struct Case { const char* loop; double direction, in, out; };
+    for (const Case& c : {Case{"loop", 1, 0, 1}, Case{"loop", -1, 0, 1}, Case{"pingpong", 1, 0.25, 0.75}, Case{"loop", 1, 0.1, 0.35}, Case{"once", 1, 0, 1}}) {
+      MainWindow window;
+      ProjectState& state = window.state();
+      const json::Value* layer = state.layer(window.clipGrid()->layerAt(0));
+      const std::string layerId = str(layer->find("id")).toStdString();
+      std::string clipId;
+      for (int column = 0; column < state.columns() && clipId.empty(); ++column) if (const json::Value* clip = state.clipAt(*layer, column)) clipId = str(clip->find("id")).toStdString();
+      QVERIFY(!clipId.empty());
+      state.setClipValue(layerId, clipId, "duration", 2);
+      state.setClipValue(layerId, clipId, "loop", c.loop);
+      state.setClipValue(layerId, clipId, "direction", c.direction);
+      state.setClipValue(layerId, clipId, "inPoint", c.in);
+      state.setClipValue(layerId, clipId, "outPoint", c.out);
+      state.trigger(layerId, clipId, 100);
+      json::Value sent = state.transportFrame(100);
+      double at = 100, most = 0;
+      for (int i = 0; i < 500; ++i) {
+        const double step = (i % 7 + 1) * 0.004;  // unevenly, as messages come
+        const json::Value moved = json::Object{{"voices", logic::advanceVoices(*sent.find("voices"), step)}};
+        at += step;
+        sent = state.transportFrame(at);
+        const auto expected = places(sent), found = places(moved);
+        for (const auto& [voice, position] : expected) if (const auto there = found.find(voice); there != found.end()) {
+          // Over the end of a loop the two are as near each other as anywhere.
+          const double span = c.out - c.in, off = std::abs(position - there->second);
+          most = std::max(most, std::string(c.loop) == "loop" ? std::min(off, std::abs(span - off)) : off);
+        }
+      }
+      QVERIFY2(most < 1e-6, qPrintable(QStringLiteral("%1 %2: %3").arg(QLatin1String(c.loop)).arg(c.direction).arg(most)));
+    }
+  }
+
+  // Ten times a second only what moves is drawn again: the whole clip bank
+  // took up to 10 ms of every monitor picture's 16.
+  void playbackRedrawsOnlyWhatMoves() {
+    MainWindow window;
+    window.resize(1600, 1000);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ProjectState& state = window.state();
+    ClipGrid* grid = window.clipGrid();
+    struct Painted : QObject {
+      QRegion region;
+      bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) region += static_cast<QPaintEvent*>(event)->region();
+        return false;
+      }
+    } painted;
+    const std::string layerId = grid->layerAt(0);
+    state.trigger(layerId, grid->clipAt(0, 1), window.now());
+    QTest::qWait(300);
+    grid->viewport()->installEventFilter(&painted);
+    const auto redrawn = [&] {
+      painted.region = {};
+      QTest::qWait(450);
+      int pixels = 0;
+      for (const QRect& part : painted.region) pixels += part.width() * part.height();
+      return static_cast<double>(pixels) / (grid->viewport()->width() * grid->viewport()->height());
+    };
+    const double playing = redrawn();
+    QVERIFY2(playing > 0 && playing < 0.05, qPrintable(QString::number(playing)));
+    // A value from elsewhere, and another clip.
+    QMetaObject::invokeMethod(&window, [&] { state.setLayerValue(layerId, "opacity", 0.4); }, Qt::QueuedConnection);
+    QVERIFY(redrawn() > 0.9);
+    QMetaObject::invokeMethod(&window, [&] { state.trigger(layerId, grid->clipAt(0, 0), window.now()); }, Qt::QueuedConnection);
+    QVERIFY(redrawn() > 0.9);
+    grid->viewport()->removeEventFilter(&painted);
+  }
+
   void editingWhilePlaying() {
     MainWindow window;
     window.resize(1600, 1000);

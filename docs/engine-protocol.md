@@ -77,8 +77,8 @@ A different protocol number on either side closes the connection with an `error`
 | 13 | `output.close` | `{ "screens": [...] \| "all" }` | |
 | 14 | `output.options` | `{ "testCard", "identify", "showFPS", "showInfo" }` | Drawn by the mapper with Direct2D/DirectWrite (`src/media/canvas2d.cpp`) |
 | 15 | `share.config` | `{ "spout": { "enabled", "name" }, "ndi": { "enabled", "name" } }` | Composition senders |
-| 16 | `monitor.subscribe` | `{ "view", "width", "height", "maxRate" }` | `view`: `program`, `preview`, `layer:<id>`, `group:<id>`, `screen:<id>`. Implemented so far: `program`, at most `maxRate` frames a second (default 30) from the engine's frame loop, through the CPU frame ring, or with `"transport": "texture"` through shared textures: each frame goes into a ring of three D3D11 textures whose NT handles are duplicated into `--parent` and announced with `monitor.frame` events; the UI gives a slot back with `monitor.release`, and a frame finding all three held is skipped. Other views answer `unimplemented:monitor-view:<view>`. Replies `{ view, transport, maxRate, maxPixels }`; `test.state` carries `monitor: { frames, skipped }`. The Qt UI (`ui/`) uses both |
-| 17 | `monitor.unsubscribe` | `{ "view" }` | Stops writing the program view to the ring |
+| 16 | `monitor.subscribe` | `{ "view", "width", "height", "maxRate" }` | `view`: `program`, `preview`, `layer:<id>`, `group:<id>`, `screen:<id>`. Implemented so far: `program`, at most `maxRate` evenly spaced frames a second (default 30) from the engine's frame loop, through the CPU frame ring, or with `"transport": "texture"` through shared textures: each frame goes into a ring of four D3D11 textures whose NT handles are duplicated into `--parent` and announced with `monitor.frame` events once the GPU has drawn them; the UI gives a slot back with `monitor.release`, and a frame finding all four held is skipped. And `preview`, with textures only: `{ "view": "preview", "transport": "texture", "clipId" or "effect", "idle"?, "width", "height", "check"?, "maxRate"? }`, one clip where it plays or else playing for itself (not with `"idle": false`), or the composition through one more effect, `width` × `height` over a checkerboard with squares of `check` pixels; neither clears it. Other views answer `unimplemented:monitor-view:<view>`. Replies `{ view, transport, maxRate, maxPixels }`; `test.state` carries `monitor: { frames, skipped }`. The Qt UI (`ui/`) uses both |
+| 17 | `monitor.unsubscribe` | `{ "view"? }` | Stops the view (default `program`) |
 | 18 | `snapshot` | `{ "path", "kind"?: "output" \| "clip", "transparent"? }` | Writes the last finished frame as a PNG at `path` (absolute, `.png`, written atomically; Electron picks it as `prism:snapshot-save` does today) and replies `{ path, width, height }`. Opaque output, or with `transparent` the composition before master opacity, un-premultiplied (`LiveEngine.capturePNG`). With `"kind": "clip"` and `clipId` (and `time`, seconds), that clip with its effects, without its layer and transparent |
 | 19 | `record.start` | `{ "path", "format"?, "fps"?, "audio"? }` | Records the program and the mix from the next frame on, one recording at a time: `format` `h264` (default, with AAC; `.mp4`), `prores` (422 HQ) or `hap`, both with 16-bit PCM in `.mov`; `fps` 1 to 240 (default 60; skipped frames repeat the one before). `path` is absolute with that extension. Replies `{ path, width, height, fps }`. Needs an engine built with FFmpeg |
 | 20 | `record.stop` | `{}` | Replies `{ path }` when the last pictures have come back from the GPU (a frame or two); `record.finished` follows when the file is complete |
@@ -86,14 +86,14 @@ A different protocol number on either side closes the connection with an `error`
 | 22 | `dmx.output` | `{ "config": <project.dmx>, "protocol"?, "host"?, "port"?, "rate"?, "enabled"? }` | Starts or reconfigures DMX output; the fields default to the config's own. `enabled: false` (or no config) stops it, and sACN announces termination. Fixtures are sampled from each finished frame at the sender's rate (every frame in test mode); Lumiverse hosts route their universes. Replies `{ active, protocol, port, rate }`; `test.state` carries `dmx: { active, sent, keepAlive, errors, samples, builds }` |
 | 23 | `displays.query` | `{}` | Replies `{ displays: [{ "id", "label", "x", "y", "width", "height", "refreshRate", "scale", "primary" }] }` in physical pixels, the primary display first; `id` is the monitor's device path and goes into a screen's `device.displayId`. From then on `displays.changed` events are sent |
 | 24 | `spectrum.subscribe` | `{ "sources": [{ "source", "id" }...] }` | Which spectra the status block carries, replacing the earlier list; at most 64. `source` is `composition`, `group`, `layer` or `clip` (`external` is silent until audio input exists), `id` the group, layer or clip. Replies `{ count }`. `test.state` has them under `audio.spectra`, with `audio.levels` (low, middle, high, all: the shaders' `uAudio`) |
-| 25 | `monitor.release` | `{ "slot" }` | The UI released a shared monitor slot (`allReferencesReleased`); the engine may rewrite it |
+| 25 | `monitor.release` | `{ "view"?, "slot" }` | The UI no longer reads a shared texture of the view (default `program`); the engine may draw into it again |
 | 26 | `dmx.input` | `{ "enabled"?, "protocol"?, "port"?, "bindAddress"?, "universes"?, "maxPacketsPerSecond"?, "pollReply"?, "reuseAddr"?, "multicast"? }` | Starts or restarts Art-Net / sACN input (DMX Shortcuts) with `DmxReceiver`'s options and checks; `enabled: false` stops it. Replies `{ active, protocol, port }` (the bound port, useful with port 0). Changed frames arrive as `dmx.input` events, ArtPolls as `dmx.poll` (answered with ArtPollReply when `pollReply` is set); `test.state` carries `dmxInput: { active, received, rejected, ignored, emitted }` |
 | 27 | `prolink.start` | `{ "number"?, "name"?, "ports"?, "bindAddress"?, "lookups"?, "interfaces"? }` | Joins the Pro DJ Link network as a virtual CDJ (`ProLink` in `reference/node/prolink.cjs`, `src/logic/prolink_client.cpp`): follows players, beats and CDJ-3000 playheads and reads track names from the players' database servers. Replies with the first snapshot. `interfaces` (`[[name, entries]...]`, as `Object.entries(os.networkInterfaces())`) replaces the system list, for tests |
 | 28 | `prolink.stop` | `{}` | Replies `{ running: false }` |
 | 29 | `prolink.state` | `{}` | Replies with a snapshot now (positions extrapolated) |
 | 30 | `osc.input` | `{ "enabled"?, "port"? (7000; 0 picks one), "bindAddress"? }` | An OSC receiver (`src/logic/osc_input.cpp`, the `parseOSC` port): every message, immediate bundles unpacked, arrives as an `osc.message` event; malformed packets are dropped. Replies `{ active, port }`; `enabled: false` stops it |
 | 31 | `output.preview` | `{ "screen", "width"?, "height"? }` | What an Advanced Output screen shows, open or not, scaled to fit (default 640 × 360): `{ width, height, pixels }`, base64 RGBA, top row first |
-| 33 | `clip.preview` | `{ "clipId", "time"?, "width"?, "height"? }` or `{ "effect", … }` | One clip (or the composition through one more effect) with its effects, playing or not, scaled to fit (default 640 × 360): `{ width, height, pixels }` as `output.preview`. Refused while its media is not decoded yet |
+| 33 | `clip.preview` | `{ "clipId", "time"?, "width"?, "height"? }` or `{ "effect", … }` | One clip (or the composition through one more effect) with its effects, playing or not, scaled to fit (default 640 × 360): `{ width, height, pixels }` as `output.preview`. A playing clip is shown where it plays, whatever `time` says. Refused while its media is not decoded yet |
 | 34 | `audio.waveform` | `{ "path" }` | 256 peaks of a file's sound against its loudest, as base64 bytes: `{ peaks }`; `{ pending: true }` while it is decoded (ask again). Refused for files without sound |
 | 32 | `live.sources` | `{}` | What live clips and the audio inputs can open: `{ cameras: [{ id, name }], displays, spout: [names], ndi: [names], ndiError, audioInputs: [{ id, name }], audioOutputs: [{ id, name }] }`. Opens nothing; the first call starts looking for NDI sources, so ask again |
 | 100+ | `test.*` | see Test mode | Only with `--test-mode` |
@@ -112,16 +112,17 @@ Paths name arrays of identified objects (decks, layers, groups, clips by deck an
 ### `transport.frame`
 
 ```json
-{ "stamp": 1234.5678, "beat": 48.25, "bpm": 128, "paused": false,
+{ "stamp": 1234567.8, "at": 1234.5678, "beat": 48.25, "bpm": 128, "paused": false,
   "voices": [
     { "layerId": "l1", "clipId": "c7", "voiceId": "c7", "sourceLayerId": "l1",
       "time": 3.204, "position": 0.4005, "rate": 1, "direction": 1, "weight": 1,
-      "transitionProgress": null, "transitionIncoming": false, "transitionMode": null }
+      "transitionProgress": null, "transitionIncoming": false, "transitionMode": null,
+      "play": { "length": 8, "from": 0, "to": 1, "end": "loop" } }
   ],
   "params": { "layers/l1/effects/e3/params/amount": 0.73 } }
 ```
 
-`voices` is exactly what `Transport.tick()` returns today, with object references replaced by ids. `params` holds this frame's values of animated parameters only, by the same paths as patches; the engine applies them to a copy of the project for that frame and reports paths that name nothing as `param-path:<path>`. The engine extrapolates each voice's time from `stamp` to its own render time with `rate` and `direction`, applies the clip's in/out and loop mode, and keeps going for up to 2 s without a new frame before holding.
+`voices` is exactly what `Transport.tick()` returns today, with object references replaced by ids. `params` holds this frame's values of animated parameters only, by the same paths as patches; the engine applies them to a copy of the project for that frame and reports paths that name nothing as `param-path:<path>`. `at` is when the voices were where they are said to be, on the shared clock. With it the engine moves every voice that has a `play`, its transition and the beat on to the time of each frame it draws (`engine/src/logic/playback.cpp`), so that movies go on evenly however unevenly the messages come: `length` is the clip's duration in seconds, `from` and `to` the part of it that plays, `fade` the length of a running transition in seconds, and `end` what happens at the end of that part: `loop`, `bounce`, `hold` (the position does not move by itself) or `stop` (wait there: the transport decides what follows). Without `at` voices are drawn as sent.
 
 ## Events (engine to UI)
 
@@ -139,7 +140,7 @@ Paths name arrays of identified objects (decks, layers, groups, clips by deck an
 | 10 | `dmx.input` | `{ "universe", "length", "data": <base64 of length bytes>, "source", "sequence", "priority", "protocol" }`: a DMX frame that changed |
 | 11 | `dmx.poll` | `{ "source", "port" }`: an ArtPoll arrived |
 | 12 | `prolink.state` | `ProLink.snapshot()`: `{ running, number, joined, address, devices, players, at }`, after every announce tick (1.5 s) and when devices, players or track lookups change |
-| 14 | `monitor.frame` | `{ "view", "slot", "handle": "0x…", "width", "height", "format": "rgba", "stamp" }`: a program frame in a shared texture (top row first), for `monitor.subscribe` with `"transport": "texture"` |
+| 14 | `monitor.frame` | `{ "view", "slot", "handle": "0x…", "width", "height", "format": "rgba", "stamp" }`: a finished frame of the view in a shared texture (top row first), for `monitor.subscribe` with `"transport": "texture"`; `stamp` is when the engine began it |
 | 16 | `record.finished` | `{ "path", "frames", "dropped", "seconds", "error" }`: a recording is complete, or stopped with `error`; `dropped` frames could not be encoded in time |
 | 15 | `osc.message` | `{ "address", "args", "source", "port" }` from `osc.input` |
 | 13 | `prolink.beat` | `{ "player", "beatInBar", "bpm", "master" }` per beat packet; Pro DJ Link warnings arrive as `error` events keyed `prolink:<message>` |
@@ -168,13 +169,13 @@ Readers copy the block, then check that the sequence was even and unchanged befo
 
 ## Monitor frames
 
-**Shared textures.** For each subscribed view the engine keeps three textures created with `D3D11_RESOURCE_MISC_SHARED_NTHANDLE`. After the GPU finishes one, the engine duplicates its NT handle into the Electron main process and sends on the supervisor pipe:
+**Shared textures.** For each subscribed view the engine keeps four textures created with `D3D11_RESOURCE_MISC_SHARED_NTHANDLE`. After the GPU finishes one (a fence tells a thread of the monitor), the engine duplicates its NT handle into the UI process and sends:
 
 ```json
 { "type": "monitor.frame", "view": "program", "slot": 1, "handle": "0x1a4", "width": 640, "height": 360, "format": "rgba", "stamp": 1234.5679 }
 ```
 
-Main imports it with `sharedTexture.importSharedTexture` (the handle goes in `handle.ntHandle` as an 8-byte little-endian buffer) and forwards it to the editor with `sendSharedTexture`. When `allReferencesReleased` fires, main sends `{ "type": "monitor.release", "view", "slot" }` and closes its handle. The engine never rewrites an unreleased slot.
+The UI opens it on its own Direct3D device, copies it, closes the handle and sends `monitor.release` with the `view` and the `slot`. The engine never rewrites an unreleased slot. A texture announced before it is finished shows what was in it before: the other device does not wait for the engine's.
 
 **CPU ring (fallback).** A shared-memory region with a 64-byte header (magic `PRSF`, layout version, slot count, slot size in bytes) and four slots. Each slot starts with 32 bytes (sequence u64, odd while writing; width u32; height u32; stamp f64; frame number u64) followed by RGBA8 rows (bottom-up, premultiplied). Readers take the slot with the highest frame number and check its sequence before and after copying. Implemented in `engine/src/status/frame_ring*.h` and read by `native/engine-client` (`openFrames`, `readFrame`); one ring per engine for now, one per view once monitors subscribe.
 

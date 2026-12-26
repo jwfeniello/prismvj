@@ -100,7 +100,33 @@ const json::Value* ClipGrid::playing(int row) const {
   return active.empty() ? nullptr : state_.clip(layerAt(row), active);
 }
 
-void ClipGrid::refreshPlayback() { viewport()->update(); }
+void ClipGrid::refreshPlayback() {
+  changed_ = false;
+  drawn_ = playbackState();
+  viewport()->update();
+}
+
+std::string ClipGrid::playbackState() const {
+  std::string out = state_.selectedLayerId.toStdString() + '|' + state_.selectedClipId;
+  for (const std::string& id : state_.selectedClips) out += ',' + id;
+  for (const std::string& layer : layers_) {
+    const json::Value playing = state_.layerState(layer);
+    out += '|';
+    if (!playing.isObject()) continue;
+    for (const char* key : {"clipId", "pendingClipId"}) out += text(playing.find(key)).toStdString() + '/';
+  }
+  return out;
+}
+
+void ClipGrid::followPlayback() {
+  if (changed_ || playbackState() != drawn_) { refreshPlayback(); return; }
+  for (int row = 0; row < rowCount(); ++row) {
+    if (state_.activeClip(layerAt(row)).empty()) continue;
+    const QRect art = partRect(row, Part::Current);
+    viewport()->update(QRect(art.x(), art.bottom() - 1, art.width(), 3));
+    if (view_.transport) viewport()->update(partRect(row, Part::Playhead));
+  }
+}
 
 void ClipGrid::setLevel(double level) {
   if (std::abs(level - level_) < 0.004) return;
@@ -293,7 +319,8 @@ void ClipGrid::paintPicture(QPainter& painter, const QRect& box, const json::Val
   painter.drawText(frame, Qt::AlignCenter, (kind == QLatin1String("source") ? source : kind).toUpper());
 }
 
-void ClipGrid::paintEvent(QPaintEvent*) {
+void ClipGrid::paintEvent(QPaintEvent* event) {
+  painting_ = event->region();
   QPainter painter(viewport());
   const int width = viewport()->width(), height = viewport()->height(), scrolled = horizontalScrollBar()->value();
   painter.fillRect(viewport()->rect(), theme::kBack);
@@ -308,14 +335,15 @@ void ClipGrid::paintEvent(QPaintEvent*) {
     const int y = kTop + line.y - verticalScrollBar()->value();
     bottom = y + (line.group ? kGroup : kRow);
     if (bottom < kTop || y > height) continue;
+    if (!painting_.intersects(QRect(0, y - 1, width, bottom - y + 1))) continue;
     if (line.group) { if (const json::Value* group = state_.group(line.id)) paintGroup(painter, line, *group); continue; }
     const json::Value* layer = state_.layer(line.id);
     if (!layer) continue;
     painter.save();
     painter.setClipRect(first() - 1, kTop - 1, width, height, Qt::IntersectClip);
-    paintSlots(painter, line, *layer);
+    if (painting_.intersects(QRect(first() - 1, y - 1, width, kRow + 1))) paintSlots(painter, line, *layer);
     painter.restore();
-    paintLayer(painter, line, *layer);
+    if (painting_.intersects(QRect(0, y - 1, first() - 1, kRow + 1))) paintLayer(painter, line, *layer);
   }
   // Nothing there, and past the last column.
   painter.setClipRect(first() - 1, kTop - 1, width, height);
@@ -324,6 +352,7 @@ void ClipGrid::paintEvent(QPaintEvent*) {
   painter.restore();
 
   // The composition's row.
+  if (painting_.intersects(QRect(0, 0, width, kTop))) {
   button(painter, {0, 0, 80, kName - 1}, tr("Composition"), false, false, 0.96);
   button(painter, {82, 0, 19, kName - 1}, QStringLiteral("✕"), false, hover_.part == Part::MasterEject, 0.95);
   button(painter, {102, 0, 19, kName - 1}, QStringLiteral("B"), flag(project.find("bypass")), hover_.part == Part::MasterBypass, 0.86);
@@ -337,6 +366,7 @@ void ClipGrid::paintEvent(QPaintEvent*) {
     else painter.fillRect(box, theme::kBeyond);
   }
   painter.restore();
+  }
 
   // The master level, beside the strips.
   painter.fillRect(QRect(kHead + extra() + 1, 0, 2, height), QColor(0x2b, 0x1d, 0x24));
@@ -446,6 +476,7 @@ void ClipGrid::paintSlots(QPainter& painter, const Line& line, const json::Value
   const bool here = state_.selectedLayerId == q(line.id);
   for (int column = horizontalScrollBar()->value() / kPitch; partRect(row, Part::Slot, column).x() < width; ++column) {
     const QRect art = partRect(row, Part::Slot, column), name = partRect(row, Part::SlotName, column);
+    if (!painting_.intersects(art.united(name).adjusted(-1, -1, 1, 1))) continue;
     if (column >= columns_) { painter.fillRect(QRect(art.topLeft(), name.bottomRight()), theme::kBeyond); continue; }
     const json::Value* clip = state_.clipAt(layer, column);
     const bool hovered = hover_.row == row && hover_.column == column;

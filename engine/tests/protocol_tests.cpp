@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <thread>
 
@@ -17,7 +18,9 @@
 #include "ipc/session.h"
 #include "logic/apc_manager.h"
 #include "output/dmx_input.h"
+#include "logic/playback.h"
 #include "output/dmx_sender.h"
+#include "output/pace.h"
 #include "platform/clock.h"
 #include "platform/shared_memory.h"
 #include "platform/fair_mutex.h"
@@ -481,6 +484,72 @@ TEST(output_windows_go_to_their_display) {
   CHECK(place.width == 400 && place.height == 200);
 }
 #endif
+
+// Every frame at the engine's own rate, and even steps at half of it, though
+// frames come up to 2 ms early or late.
+TEST(monitors_get_evenly_spaced_frames) {
+  for (const int step : {1, 2, 4}) {
+    output::MonitorPace pace{60.0 / step, -1};
+    int last = -1, frames = 0, uneven = 0;
+    for (int frame = 0; frame < 1200; ++frame) {
+      const double now = 100 + frame / 60.0 + 0.002 * std::sin(frame * 1.7);
+      if (!pace.ready(now, 60)) continue;
+      pace.sent(now);
+      if (last >= 0 && frame - last != step) ++uneven;
+      last = frame;
+      ++frames;
+    }
+    CHECK(frames == 1200 / step);
+    CHECK(uneven == 0);
+  }
+  // A stall is not made up for with a burst.
+  output::MonitorPace pace{30, -1};
+  pace.sent(10);
+  pace.sent(12);
+  CHECK(!pace.ready(12 + 1 / 60.0, 60) && pace.ready(12 + 2 / 60.0, 60));
+}
+
+TEST(frames_keep_to_the_display) {
+  // How far after a refresh the frames begin, after `seconds`, and the longest change of a step.
+  const auto follow = [](double refreshRate, double seconds, double start) {
+    const double period = 1 / refreshRate;
+    double next = start, most = 0;
+    while (next < seconds) {
+      const double change = output::towardsDisplay(next, 1 / 60.0, {std::floor(next / period) * period, period});
+      most = std::max(most, std::abs(change));
+      next += 1 / 60.0 + change;
+    }
+    return std::pair(next - std::floor(next / period) * period, most);
+  };
+  for (const double rate : {59.94, 59.9736, 60.0, 60.02, 119.88, 120.0, 240.0})
+    for (const double start : {0.0, 0.004, 0.009, 0.0159}) {
+      const auto [after, most] = follow(rate, 20, start);
+      CHECK(after > 0.0004 && after < 0.0016);
+      CHECK(most <= 0.0003);
+    }
+  // Rates that are no multiple, and no display.
+  for (const double rate : {50.0, 75.0, 100.0, 144.0, 30.0}) CHECK(follow(rate, 1, 0.004).second == 0);
+  CHECK(output::towardsDisplay(5, 1 / 60.0, {}) == 0);
+}
+
+// Playing clips go on between the interface's messages.
+TEST(voices_go_on_by_themselves) {
+  const auto at = [](const char* play, double position, double direction, double seconds) {
+    const std::string voice = std::string("[{\"clipId\":\"a\",\"time\":") + std::to_string(position * 4) + ",\"position\":" + std::to_string(position) +
+                              ",\"rate\":1,\"direction\":" + std::to_string(direction) + ",\"play\":" + play + "}]";
+    const json::Value moved = logic::advanceVoices(json::parse(voice), seconds);
+    return moved.asArray().front().find("time")->asNumber();
+  };
+  const char* const loop = R"({"length":4,"from":0,"to":1,"end":"loop","fade":0})";
+  const char* const hold = R"({"length":4,"from":0,"to":1,"end":"stop","fade":0})";
+  CHECK(std::abs(at(loop, 0.5, 1, 0.01) - 2.01) < 1e-6);
+  CHECK(std::abs(at(loop, 0.999, 1, 0.01) - 0.006) < 1e-6);
+  CHECK(at(hold, 0.999, 1, 0.01) == 4);
+  CHECK(std::abs(at(loop, 0.5, -1, 0.01) - 1.99) < 1e-6);
+  CHECK(std::abs(at(loop, 0.5, 1, 0) - 2) < 1e-6);
+  // Without "play" a voice stays where it was put.
+  CHECK(logic::advanceVoices(json::parse(R"([{"clipId":"a","time":2}])"), 0.01).asArray().front().find("time")->asNumber() == 2);
+}
 
 // A loop that takes the lock again at once does not keep others out.
 TEST(fair_mutex_serves_waiters_in_order) {

@@ -50,7 +50,7 @@ Preferences Preferences::read() {
   out.recordFolder = settings.value(QStringLiteral("record/folder")).toString();
   if (out.oscPort < 1024 || out.oscPort > 65535) out.oscPort = 7000;
   if (out.adapter != QLatin1String("software")) out.adapter = QStringLiteral("hardware");
-  if (out.monitorRate < 1 || out.monitorRate > 120) out.monitorRate = 30;
+  if (out.monitorRate < 1 || out.monitorRate > 120) out.monitorRate = 60;
   return out;
 }
 

@@ -55,9 +55,10 @@ TextureMonitor* FrameMonitor::enableTextures() {
   if (texture_) return texture_;
   close();
   texture_ = new TextureMonitor(this);
+  // The child covers what this widget paints: painting it for every frame
+  // would only hold up the next one.
   connect(texture_, &TextureMonitor::frameShown, this, [this] {
-    placeTexture();
-    update();
+    if (placed_ != texture_->frameSize()) { placeTexture(); update(); }
     emit frameShown();
   });
   placeTexture();
@@ -84,6 +85,7 @@ void FrameMonitor::placeTexture() {
   if (!texture_) return;
   const QSize frame = texture_->frameSize().isEmpty() ? QSize(16, 9) : texture_->frameSize();
   const QSize scaled = frame.scaled(size(), Qt::KeepAspectRatio);
+  placed_ = texture_->frameSize();
   texture_->setGeometry(QRect(QPoint((width() - scaled.width()) / 2, 0), scaled));
   // Always visible: a hidden QRhiWidget never renders its first frame.
   texture_->setVisible(true);

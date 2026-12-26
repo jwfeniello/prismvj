@@ -33,6 +33,7 @@ add_library(prism_ui_engine STATIC
   ${ENGINE_SRC}/logic/registry.cpp
   ${ENGINE_SRC}/logic/model.cpp
   ${ENGINE_SRC}/logic/transport.cpp
+  ${ENGINE_SRC}/logic/playback.cpp
   ${ENGINE_SRC}/logic/composition.cpp
   ${ENGINE_SRC}/logic/prolink.cpp
   ${ENGINE_SRC}/logic/animation.cpp

@@ -4,7 +4,6 @@
 // and project files.
 #pragma once
 
-#include <QElapsedTimer>
 #include <QDockWidget>
 #include <QMainWindow>
 #include <QSet>
@@ -35,6 +34,7 @@
 #include "project_state.h"
 #include "toasts.h"
 #include "workspace.h"
+#include "platform/clock.h"
 
 class QAction;
 class QLabel;
@@ -87,7 +87,7 @@ class MainWindow : public QMainWindow {
   Relinked relinkFrom(const QString& folder);
 
   ProjectState& state() { return state_; }
-  double now() const { return clock_.nsecsElapsed() / 1e9; }  // the clock of the transport
+  double now() const { return platform::now() - origin_; }  // the clock of the transport
   EngineConnection& engine() { return engine_; }
   ClipGrid* clipGrid() const { return grid_; }
   QTabBar* deckBar() const { return deckRow_->decks(); }
@@ -241,6 +241,15 @@ class MainWindow : public QMainWindow {
   void showEffectPreview(const QString& type, const QString& preset);
   json::Value previewEffect_;  // over the composition, instead of a clip
   void requestPreview();
+  void subscribePreview();
+  double outputShown_ = -1;  // when the output monitor last got a frame
+  // With a live monitor the window is drawn once for each of its frames, with
+  // all else that has changed: every further drawing would have to wait for
+  // the display, and this thread with it.
+  bool outputWaits_ = false, drawingHeld_ = false, ahead_ = false;
+  QTimer heldTimer_;  // no frame came
+  bool drawWindow(QEvent* request);
+  std::string previewAsked_;  // the monitor.subscribe of the preview the engine has
   QString askName(const QString& title, const QString& now);
   QByteArray pictureSource(const json::Value& clip) const;
   ProLinkPanel* prolink_ = nullptr;
@@ -248,11 +257,14 @@ class MainWindow : public QMainWindow {
   ShortcutsPanel* shortcuts_ = nullptr;
   ConverterPanel* converter_ = nullptr;
   bool eventFilter(QObject* watched, QEvent* event) override;
+  bool event(QEvent* event) override { return event->type() == QEvent::UpdateRequest ? drawWindow(event) : QMainWindow::event(event); }
   QHash<QString, QString> prepared_, preparing_;
   void prepareMedia();
   Toasts* toasts_ = nullptr;
   QTimer frameTimer_, playbackTimer_, loadTimer_;
-  QElapsedTimer clock_;
+  double origin_ = platform::now();  // of now(), on the clock the engine reads too
+  double framed_ = -1;               // the engine frame the last tick was for
+  void scheduleTick(double frameTime);
   std::uint64_t projectLoads_ = 0, patches_ = 0;
   // The revision of the last project.load or project.patch sent.
   double revision_ = 0;

@@ -7,6 +7,7 @@
 #include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -19,6 +20,7 @@
 #include "frame_monitor.h"
 #include "param_control.h"
 #include "rows.h"
+#include "texture_monitor.h"
 #include "theme.h"
 
 namespace prism::ui {
@@ -297,11 +299,52 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent) {
   setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
+QImage PreviewView::picture() const { return texture_ ? (texture_->framesShown() > cleared_ ? texture_->grabFramebuffer() : QImage()) : picture_; }
+
+TextureMonitor* PreviewView::enableTextures() {
+  if (texture_) return texture_;
+  picture_ = {};
+  texture_ = new TextureMonitor(this);
+  texture_->setGeometry(box());
+  texture_->show();
+  return texture_;
+}
+
+void PreviewView::disableTextures() {
+  delete texture_;
+  texture_ = nullptr;
+  update();
+}
+
+void PreviewView::clear() {
+  if (texture_) cleared_ = texture_->framesShown();
+  else setPicture({});
+}
+
+QRect PreviewView::box() const {
+  const QSize frame = (picture_.isNull() ? shape_ : picture_.size()).scaled(size(), Qt::KeepAspectRatio);
+  return QRect(QPoint((width() - frame.width()) / 2, 0), frame);
+}
+
+QSize PreviewView::pictureSize() const { return box().size() * devicePixelRatioF(); }
+
+void PreviewView::setShape(const QSize& composition) {
+  if (composition.isEmpty() || composition == shape_) return;
+  shape_ = composition;
+  if (texture_) texture_->setGeometry(box());
+  update();
+}
+
+void PreviewView::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  if (texture_) texture_->setGeometry(box());
+}
+
 void PreviewView::paintEvent(QPaintEvent*) {
   QPainter painter(this);
   painter.fillRect(rect(), theme::kPanel);
-  const QSize frame = (picture_.isNull() ? QSize(16, 9) : picture_.size()).scaled(size(), Qt::KeepAspectRatio);
-  const QRect box(QPoint((width() - frame.width()) / 2, 0), frame);
+  if (texture_ && texture_->framesShown()) return;  // covered
+  const QRect box = this->box();
   // The checkerboard shows where the clip is transparent.
   painter.setClipRect(box);
   painter.fillRect(box, Qt::black);

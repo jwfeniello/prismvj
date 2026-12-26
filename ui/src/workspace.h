@@ -26,6 +26,7 @@ namespace prism::ui {
 class EffectBrowser;
 class FilesPanel;
 class FrameMonitor;
+class TextureMonitor;
 class ValueBox;
 
 // A, the crossfader, B, the previous and next column, and the decks.
@@ -104,13 +105,28 @@ class PreviewView : public QWidget {
  public:
   explicit PreviewView(QWidget* parent = nullptr);
   void setPicture(const QImage& picture) { picture_ = picture; update(); }
-  const QImage& picture() const { return picture_; }
+  // What is shown; with textures, what the engine sent since clear().
+  QImage picture() const;
+  // Pictures from the engine's preview view, drawn over their checkerboard, in
+  // place of setPicture(). Before the window is first shown.
+  TextureMonitor* enableTextures();
+  void disableTextures();
+  TextureMonitor* textures() const { return texture_; }
+  void clear();
+  // Where a picture of the composition's shape goes, in pixels of the screen.
+  QSize pictureSize() const;
+  void setShape(const QSize& composition);
 
  protected:
   void paintEvent(QPaintEvent*) override;
+  void resizeEvent(QResizeEvent* event) override;
 
  private:
+  QRect box() const;
   QImage picture_;
+  QSize shape_{16, 9};
+  TextureMonitor* texture_ = nullptr;
+  std::uint64_t cleared_ = 0;  // frames the texture had shown then
 };
 
 // The output monitor over the preview monitor.

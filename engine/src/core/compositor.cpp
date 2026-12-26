@@ -65,14 +65,36 @@ double crossfadeGain(char bus, double value, const std::string& curve) {
 }  // namespace
 
 struct Compositor::CompileJob {
-  std::string key, fragment;
+  std::string key, vertex, fragment;
   std::unique_ptr<gpu::Program> program;
   std::string error;
   bool done = false;
 };
 
 Compositor::Compositor(gpu::Device& device, const Catalog& catalog, bool asyncCompile) : device_(device), catalog_(catalog), asyncCompile_(asyncCompile) {
-  isf_ = std::make_unique<IsfRuntime>(device_, [this](const std::string& key) { report(key); });
+  isf_ = std::make_unique<IsfRuntime>(
+      device_, [this](const std::string& key) { report(key); },
+      [this](const std::string& key, const std::string& vertex, const std::string& fragment, std::string& error) { return pooledProgram(key, vertex, fragment, error); },
+      [this](const std::string& url, std::string& error) -> std::shared_ptr<const media::Image> {
+        struct Decoded { media::Image image; std::string error; };
+        const std::shared_ptr<Decoded> decoded = opened<Decoded>("a" + url, [url] {
+          Decoded out;
+          try {
+            out.image = media::decodeDataUrl(url);
+            // Textures have their bottom row first.
+            const std::size_t row = static_cast<std::size_t>(out.image.width) * 4;
+            for (std::uint32_t y = 0; y < out.image.height / 2; ++y)
+              std::swap_ranges(out.image.rgba.begin() + static_cast<std::ptrdiff_t>(row * y), out.image.rgba.begin() + static_cast<std::ptrdiff_t>(row * (y + 1)), out.image.rgba.begin() + static_cast<std::ptrdiff_t>(row * (out.image.height - 1 - y)));
+          } catch (const std::exception& problem) {
+            out.error = problem.what();
+            if (out.error.empty()) out.error = "cannot be read";
+          }
+          return out;
+        });
+        if (!decoded) return nullptr;
+        error = decoded->error;
+        return error.empty() ? std::shared_ptr<const media::Image>(decoded, &decoded->image) : nullptr;
+      });
   if (asyncCompile_) {
     const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 4u);
     for (unsigned i = 0; i < threads; ++i) workers_.emplace_back([this] { compileLoop(); });
@@ -101,7 +123,7 @@ void Compositor::compileLoop() {
     std::unique_ptr<gpu::Program> program;
     std::string error;
     try {
-      program = device_.createProgram(catalog_.vertexShader(), job->fragment, gpu::Filter::Linear, gpu::Blend::None);
+      program = device_.createProgram(job->vertex, job->fragment, gpu::Filter::Linear, gpu::Blend::None);
     } catch (const std::exception& problem) {
       error = problem.what();
     }
@@ -127,26 +149,46 @@ gpu::Program* Compositor::catalogProgram(const std::string& key, const std::stri
       throw;
     }
   }
+  std::string error;
+  gpu::Program* ready = pooledProgram(key, catalog_.vertexShader(), fragment, error);
+  if (!ready && !error.empty()) {
+    failedPrograms_.insert(key);
+    report("compile:" + key + ": " + error.substr(0, 300));
+  }
+  return ready;
+}
+
+gpu::Program* Compositor::pooledProgram(const std::string& key, const std::string& vertex, const std::string& fragment, std::string& error) {
+  if (const auto found = programs_.find(key); found != programs_.end()) return found->second.get();
+  if (!asyncCompile_) {
+    try {
+      return (programs_[key] = device_.createProgram(vertex, fragment, gpu::Filter::Linear, gpu::Blend::None)).get();
+    } catch (const std::exception& problem) {
+      programs_.erase(key);
+      error = problem.what();
+      if (error.empty()) error = "does not compile";
+      return nullptr;
+    }
+  }
   std::lock_guard lock(poolMutex_);
   auto& job = jobs_[key];
   if (!job) {
     job = std::make_shared<CompileJob>();
     job->key = key;
+    job->vertex = vertex;
     job->fragment = fragment;
     queue_.push_back(job);
     poolWake_.notify_one();
     return nullptr;
   }
   if (!job->done) return nullptr;
-  if (!job->program) {
-    failedPrograms_.insert(key);
-    report("compile:" + key + ": " + job->error.substr(0, 300));
-    jobs_.erase(key);
+  const std::shared_ptr<CompileJob> done = std::move(job);
+  jobs_.erase(key);
+  if (!done->program) {
+    error = done->error.empty() ? "does not compile" : done->error;
     return nullptr;
   }
-  programs_[key] = std::move(job->program);
-  jobs_.erase(key);
-  return programs_[key].get();
+  return (programs_[key] = std::move(done->program)).get();
 }
 
 bool Compositor::hasPendingPrograms() {
@@ -1280,6 +1322,14 @@ const gpu::Texture* Compositor::clipPicture(const std::string& clipId, double ti
   return nullptr;
 }
 
+const gpu::Texture* Compositor::idlePicture(const std::string& clipId, double seconds) {
+  const auto found = clips_.find(clipId);
+  if (found == clips_.end()) return nullptr;
+  const json::Value& clip = *found->second;
+  const double duration = std::max(0.01, number(get(clip, "duration"), 1)), in = number(get(clip, "inPoint"), 0), out = std::max(in + 0.001, number(get(clip, "outPoint"), 1));
+  return clipPicture(clipId, (in + std::fmod(seconds / duration, out - in)) * duration, now_);
+}
+
 const gpu::Texture* Compositor::effectPicture(const json::Value& effect) {
   if (!output() || !effect.isObject()) return nullptr;
   for (auto* texture : {&clipPicture_, &effectInput_})
@@ -1308,6 +1358,11 @@ gpu::Texture* Compositor::renderLayer(const json::Value& layer, const std::vecto
     gpu::Texture* processed = source(clip, generated ? generatorTime(voice, now) : voice.hasTime ? voice.time : std::nan(""));
     if (!processed) continue;
     processed = process(processed, clip, "clip");
+    if (voice.clipId == watch_ && !watch_.empty()) {
+      if (!watched_ || watched_->width() != width_ || watched_->height() != height_) watched_ = device_.createTexture(width_, height_);
+      copy(*processed, *watched_, 1);
+      watchedFrame_ = frameIndex_;
+    }
     if (normalizeDimensions) processed = transform(processed, transformOf(layer, true), "layer");
     if (voice.transitioning && voice.incoming) {
       const json::Value* clipOpacity = get(clip, "opacity");

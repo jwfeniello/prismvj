@@ -54,6 +54,7 @@ class FrameMonitor : public QWidget {
   QTimer timer_;
   std::uint64_t lastFrame_ = 0, shown_ = 0;
   TextureMonitor* texture_ = nullptr;
+  QSize placed_;  // the size of the frames it is placed for
   void placeTexture();
 };
 

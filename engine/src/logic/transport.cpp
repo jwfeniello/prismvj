@@ -721,4 +721,30 @@ Value Transport::tick(double nowSeconds) {
   return frames;
 }
 
+void Transport::describe(Value& frames) {
+  Array* list = json::mutableArray(frames);
+  if (!list) return;
+  for (Value& voice : *list) {
+    const auto found = entries_.find(str(&voice, "layerId"));
+    if (found == entries_.end()) continue;
+    Entry& e = found->second;
+    const std::string id = str(&voice, "voiceId");
+    const bool leaving = e.outgoing && e.outgoing->voiceId == id && !(e.current && e.current->voiceId == id);
+    State* state = leaving ? e.outgoing.get() : e.current.get();
+    if (!state || !state->clip) continue;
+    const Value* clip = state->clip;
+    const State::Window window = bounds(*state);
+    const std::string mode = autoMode(e);
+    const bool automatic = contains(kAuto, mode) && mode != "off";
+    const bool once = isString(clip, "loop", "once") || isString(clip, "loop", "once-clear");
+    std::string end = isString(clip, "loop", "pingpong") ? "bounce" : "loop";
+    if (truthy(clip, "random") || isString(clip, "loop", "random")) end = truthy(clip, "randomInterval") || truthy(clip, "beatSync") ? "loop" : "hold";
+    // Where the clip ends something follows, and that is decided here.
+    else if (!leaving && !e.pending && !window.looping && (once || automatic)) end = "stop";
+    Object play{{"length", num(clip, "duration")}, {"from", window.lo}, {"to", window.hi}, {"end", end}};
+    if (e.outgoing && e.fade > 0) play["fade"] = e.fade;
+    set(&voice, "play", play);
+  }
+}
+
 }  // namespace prism::logic

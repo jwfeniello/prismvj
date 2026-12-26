@@ -160,6 +160,9 @@ class Compositor {
   gpu::Program& program(const std::string& key, const std::string& fragment, gpu::Blend blend = gpu::Blend::None);
   // A catalog program: ready, or null while it compiles or after it failed.
   gpu::Program* catalogProgram(const std::string& key, const std::string& fragment);
+  // A program compiled by the workers: null while it is, or with `error` set
+  // when it does not compile. On the spot in test rendering.
+  gpu::Program* pooledProgram(const std::string& key, const std::string& vertex, const std::string& fragment, std::string& error);
   struct CompileJob;
   void compileLoop();
   bool asyncCompile_ = false;
@@ -306,13 +309,21 @@ class Compositor {
     std::uint64_t sequence = 0, used = 0;
   };
   std::map<std::string, Live> lives_;
-  std::unique_ptr<gpu::Texture> clipPicture_, effectInput_;
+  std::unique_ptr<gpu::Texture> clipPicture_, effectInput_, watched_;
+  std::string watch_;
+  std::uint64_t watchedFrame_ = 0;
  public:
   // One clip of the project with its effects, as it is at `time` seconds,
   // without its layer; null while its media is still being read.
   const gpu::Texture* clipPicture(const std::string& clipId, double time, double now);
+  // The same for a clip that does not play, playing for itself since `seconds`.
+  const gpu::Texture* idlePicture(const std::string& clipId, double seconds);
   // The finished composition through one more effect (its preview), or null.
   const gpu::Texture* effectPicture(const json::Value& effect);
+  // Keeps the picture of this clip, with its effects, whenever it plays: the
+  // preview shows what the output does, and does not play the clip once more.
+  void watch(const std::string& clipId) { watch_ = clipId; }
+  const gpu::Texture* watched() const { return watchedFrame_ == frameIndex_ && frameIndex_ ? watched_.get() : nullptr; }
  private:
   gpu::Texture* liveSource(const json::Value& clip, const SourceDefinition& definition);
   gpu::Texture* runIsf(const std::string& key, const json::Value& entry, const IsfSources& sources, const json::Value* params, double time, gpu::Texture* sizeFrom);

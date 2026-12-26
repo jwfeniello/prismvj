@@ -38,6 +38,7 @@ std::optional<Levels> EngineStatus::parse(const std::uint8_t* block) {
   };
   Levels levels;
   levels.frame = status::get<std::uint64_t>(block, offset::frame);
+  levels.time = status::get<double>(block, offset::time);
   levels.fps = status::get<float>(block, offset::fps);
   levels.cpuMs = status::get<float>(block, offset::cpuMs);
   levels.gpuMs = status::get<float>(block, offset::gpuMs);

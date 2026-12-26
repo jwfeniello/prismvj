@@ -22,9 +22,12 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   checked by `layoutFollowsTheReference`. `rows.cpp` has the section heads,
   rows and titles of the inspectors, `workspace.cpp` the bars and panels.
 - Program monitor: `monitor.subscribe { view: "program" }` at the preference's
-  rate (15, 30 or 60 fps), through shared GPU textures where it can: a
+  rate (15, 30 or 60 fps; 60 unless changed), through shared GPU textures where it can: a
   `QRhiWidget` on Direct3D 11 opens each `monitor.frame` handle on Qt's own
-  device, copies it into its colour buffer and sends `monitor.release`. It
+  device, copies it into its colour buffer and sends `monitor.release`. The
+  window is then drawn once for each of those frames, with everything else
+  that has changed (`MainWindow::drawWindow`): drawing it more often has to
+  wait for the display, and the whole interface with it. It
   falls back to the engine's CPU frame ring when the window is hidden or
   offscreen, the engine runs on WARP (its textures live on another adapter),
   or "Shared GPU textures" is off in Preferences.
@@ -36,9 +39,10 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
   clears the layer; what plays is outlined. Groups have a row of their own
   that folds. Clips, files, sources and effects can be dragged in.
 - Pictures of clips: `clip.preview` draws the thumbnails one at a time (again
-  when a clip's looks change) and the preview monitor, which shows the
-  selected clip 20 times a second, where it plays or else playing for
-  itself. Cameras, displays, Spout and NDI clips are never opened for a
+  when a clip's looks change). The preview monitor shows the selected clip
+  where it plays or else playing for itself, as `monitor.subscribe { view:
+  "preview" }` at the monitor's rate where the program monitor has shared
+  textures, and elsewhere from `clip.preview` 20 times a second. Cameras, displays, Spout and NDI clips are never opened for a
   picture. Sound is drawn over them, and behind the clip's playhead, from
   `audio.waveform`.
 - Ableton Link (`link_session.cpp`, the LINK button): tempo and beat shared
@@ -66,7 +70,8 @@ C++ ports in `engine/src/logic` (`createProject`, `validateProject`,
 - Toasts for engine `error` events, once per key; preferences (engine path,
   GPU adapter, monitor rate); open and save projects. File dialogs avoid the
   native ones when `PRISM_UI_TEST` is set.
-- One `transport.frame` per display frame (16 ms timer).
+- One `transport.frame` per engine frame, about 5 ms before it (`scheduleTick`),
+  with the time it is for: the engine moves the clips on from there by itself.
 
 - Groups (3B): the layer menu makes a group, joins the group of the row
   above, leaves a group or ungroups (composition port); grouped rows read
@@ -319,8 +324,14 @@ engine's Vulkan layer comes first).
   or heard. `PRISM_UI_SOAK_PACE=5` fits five of its seconds into one, to find what happens rarely; `PRISM_UI_SOAK_SAMPLES=<file>` writes every sample with its time; `PRISM_UI_SOAK_RECORD_EVERY=20` makes a recording every 20 seconds
   instead of every 5 minutes. A run of 30 minutes or more fails when a frame is
   late after the first minute, or when memory or handles keep growing.
+- `PRISM_UI_PACING=<count60.mp4> PRISM_ENGINE_ADAPTER=hardware prism_ui_tests pacing monitorPictures`: whether
+  the output shows one movie frame after the other while the interface is busy,
+  and whether the monitor gets the pictures announced to it. `monitorsKeepUp`,
+  with `QT_QPA_PLATFORM=windows` (it opens a window), counts the display's
+  refreshes that show nothing new. The movie has its frame number as stripes:
+  `ffmpeg -f lavfi -i "color=black:s=1280x720:r=60:d=8,geq=lum='255*mod(floor(N/pow(2,floor(X/160))),2)':cb=128:cr=128" -pix_fmt yuv420p count60.mp4`
 
-Both need `PRISM_ENGINE_PATH`.
+All need `PRISM_ENGINE_PATH`.
 
 ## Build
 

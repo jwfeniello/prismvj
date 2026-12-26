@@ -30,6 +30,7 @@
 #include "logic/prolink_client.h"
 #include "output/dmx_input.h"
 #include "output/dmx_sender.h"
+#include "output/pace.h"
 #include "platform/fair_mutex.h"
 #include "platform/task_threads.h"
 #include "status/frame_ring.h"
@@ -41,6 +42,7 @@
 #include "gpu/device.h"
 #include "gpu/readback.h"
 #include "media/recorder.h"
+#include "output/display_clock.h"
 #include "output/display_windows.h"
 #include "output/mapper.h"
 #include "output/ndi.h"
@@ -134,7 +136,7 @@ class Engine {
   // finished frame is read back after each engine frame, at most maxRate a second.
   // With textures, frames go through SharedMonitor (handles duplicated into
   // --parent) and monitor.frame events instead of the ring.
-  struct RingMonitor { bool program = false, textures = false; double maxRate = 30; double last = -1; std::uint64_t frames = 0, skipped = 0; };
+  struct RingMonitor { bool program = false, textures = false; std::uint64_t frames = 0, skipped = 0; output::MonitorPace pace; };
   RingMonitor ringMonitor_;
 #ifdef PRISM_HAS_GPU
   std::unique_ptr<gpu::Readback> ringReadback_, recordReadback_, ndiReadback_;
@@ -156,8 +158,10 @@ class Engine {
   int waitedFor_ = 0;            // the one the last frame waited for
   std::string gpuError_;  // why there is no device, if there is none
   json::Value voices_;     // the latest transport.frame voices
+  json::Value shownVoices_;  // and where they were in the last frame
   json::Value params_;     // and its animated parameter values
   double beat_ = -1;
+  double transportAt_ = 0, transportBeats_ = 0;  // when these were so ("at"; 0: not said), and beats a second since
   std::vector<std::string> compositorErrors_;
   std::set<std::string> announced_;  // errors already sent as events
   // Audio (1E): the mix every compositor feeds, and the device playing it.
@@ -188,6 +192,24 @@ class Engine {
   std::unique_ptr<output::SpoutSender> spout_;
   std::unique_ptr<output::NdiSender> ndi_;
   std::unique_ptr<output::SharedMonitor> monitor_;  // created on first use
+  // monitor.subscribe for the preview view: a clip, playing or not, or the
+  // composition through one more effect, over a checkerboard, as large as shown.
+  struct PreviewMonitor {
+    bool on = false, idle = true;  // idle: the clip shows when it does not play, too
+    bool blank = false;            // what is shown now has no picture
+    std::string clipId;
+    json::Value effect;
+    std::uint32_t width = 640, height = 360;
+    double check = 8, since = -1;
+    output::MonitorPace pace;
+    std::unique_ptr<gpu::Texture> picture;
+    std::unique_ptr<output::SharedMonitor> monitor;
+  };
+  PreviewMonitor preview_;
+  json::Value subscribePreview(const json::Value& body);
+  void previewToMonitor(double now);
+  void postMonitorFrame(const char* view, const output::MonitorFrame& frame, double now);
+  std::optional<double> playingAt(const std::string& clipId) const;  // seconds into it, in the last frame
   std::unique_ptr<gpu::Texture> lastFrame_;  // the last test.renderComponent result
   std::optional<Catalog> catalog_;
   std::string catalogError_;
@@ -255,6 +277,12 @@ class Engine {
   double recordingFps_ = 60, recordingStart_ = -1;
   platform::TaskThreads finishing_;  // completing the files of stopped recordings
   std::unique_ptr<output::DisplayWindows> windows_;  // started when first needed
+  // Frames keep to the refreshes of the display with the first output, or else
+  // the primary one, but to 60 a second while a recording runs.
+  void* displayWindow() const;
+  std::atomic<bool> toDisplay_{true};
+  double displayAsked_ = -1;
+  std::unique_ptr<output::DisplayClock> displayClock_;  // made by run()
   output::DisplayWindows& windows();
   void dropScreen(const std::string& id);
   std::set<std::string> dismissed_;

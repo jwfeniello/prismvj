@@ -29,6 +29,10 @@ class Transport {
   void bind(json::Value& project, bool replaced);
 
   json::Value tick(double now);  // frames
+  // Adds to tick()'s frames how each voice goes on by itself (advanceVoices):
+  // "play": { "length" of the clip in seconds, "from" and "to" (0 to 1),
+  // "end": "loop", "bounce", "stop" or "hold", "fade" of its transition }.
+  void describe(json::Value& frames);
   json::Value triggerRouted(const std::string& sourceLayerId, const std::string& clipId, double now, const json::Value& options);
   std::string setGlobalDirection(const std::string& mode, bool pin);  // throws std::out_of_range
   bool stop(const std::string& layerId);

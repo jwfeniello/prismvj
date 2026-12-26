@@ -18,7 +18,7 @@ struct Preferences {
   QString enginePath;           // empty: next to prism-ui or PRISM_ENGINE_PATH
   QString adapter = "hardware"; // or "software" (WARP)
   QString videoDecoder = "auto"; // or "cpu", "gpu"
-  int monitorRate = 30;
+  int monitorRate = 60;
   bool monitorTextures = true;  // shared GPU textures where possible, else the CPU ring
   bool oscInput = false;        // OSC control and shortcuts on oscPort
   int oscPort = 7000;

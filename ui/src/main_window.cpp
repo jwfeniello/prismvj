@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QLabel>
 #include <QEventLoop>
+#include <QCoreApplication>
 #include <QDirIterator>
 #include <QDateTime>
 #include <QApplication>
@@ -65,7 +66,6 @@ MainWindow::MainWindow(QWidget* parent, bool visible) : QMainWindow(parent) {
   setObjectName(QStringLiteral("mainWindow"));
   setWindowTitle(QStringLiteral("PrismVJ"));
   preferences_ = Preferences::read();
-  clock_.start();
 
   monitor_ = new FrameMonitor(tr("Output"), this);
   // Shared GPU textures need Windows and a real window system (Qt's RHI on
@@ -493,7 +493,21 @@ MainWindow::MainWindow(QWidget* parent, bool visible) : QMainWindow(parent) {
   connect(&engine_, &EngineConnection::event, this, [this](int type, const json::Value& body) {
     if (type == static_cast<int>(protocol::Event::Error)) toasts_->post(text(body.find("key")), text(body.find("message")));
     else if (type == static_cast<int>(protocol::Event::ProjectResync)) sendProject();
-    else if (type == static_cast<int>(protocol::Event::MonitorFrame) && monitor_->textures()) monitor_->textures()->present(body);
+    else if (type == static_cast<int>(protocol::Event::MonitorFrame) && monitor_->textures()) {
+      // Each monitor has slots of its own.
+      TextureMonitor *output = monitor_->textures(), *preview = monitors_->preview()->textures();
+      if (text(body.find("view")) != QLatin1String("preview")) {
+        // Both in one drawing of the window: a second one for each frame is one too many.
+        // Drawing had to wait for the display: this picture is left out, and the next ones are in time again.
+        const bool skipped = std::exchange(ahead_, false);
+        outputShown_ = now();
+        output->present(body, skipped);
+        if (skipped) return;
+        if (preview && preview->waiting()) preview->update();
+        outputWaits_ = true;
+        if (std::exchange(drawingHeld_, false)) QCoreApplication::postEvent(this, new QEvent(QEvent::UpdateRequest));
+      } else if (preview) preview->present(body, now() - outputShown_ < 0.1);
+    }
     else if (type == static_cast<int>(protocol::Event::OscMessage)) handleOsc(body);
     else if (type == static_cast<int>(protocol::Event::DmxInput)) handleDmx(body);
     else if (type == static_cast<int>(protocol::Event::DisplaysChanged)) setDisplays(body.find("displays"));
@@ -521,11 +535,16 @@ MainWindow::MainWindow(QWidget* parent, bool visible) : QMainWindow(parent) {
   loadTimer_.setSingleShot(true);
   loadTimer_.setInterval(40);
   connect(&loadTimer_, &QTimer::timeout, this, &MainWindow::sendProject);
+  frameTimer_.setSingleShot(true);
   frameTimer_.setInterval(16);
   frameTimer_.setTimerType(Qt::PreciseTimer);
   connect(&frameTimer_, &QTimer::timeout, this, &MainWindow::tick);
+  heldTimer_.setSingleShot(true);
+  heldTimer_.setInterval(40);
+  connect(&heldTimer_, &QTimer::timeout, this, [this] { if (std::exchange(drawingHeld_, false)) { outputWaits_ = true; QCoreApplication::postEvent(this, new QEvent(QEvent::UpdateRequest)); } });
   playbackTimer_.setInterval(100);
-  connect(&playbackTimer_, &QTimer::timeout, grid_, &ClipGrid::refreshPlayback);
+  connect(&playbackTimer_, &QTimer::timeout, grid_, &ClipGrid::followPlayback);
+  connect(&state_, &ProjectState::edited, grid_, &ClipGrid::valuesChanged);
   connect(&playbackTimer_, &QTimer::timeout, this, [this] { clockLabel_->setText(QTime::currentTime().toString(QStringLiteral("HH:mm"))); });
   pictureTimer_.setInterval(120);
   connect(&pictureTimer_, &QTimer::timeout, this, &MainWindow::updatePictures);
@@ -955,6 +974,7 @@ void MainWindow::showEffectPreview(const QString& type, const QString& preset) {
   if (stored.isObject()) for (const char* key : {"params", "opacity", "blend"}) if (const json::Value* value = stored.find(key)) effect[key] = *value;
   showPreviewOf(QString());
   previewEffect_ = effect;
+  requestPreview();
   monitors_->setPreviewName(tr("%1 over the composition").arg(text(definition->find("name"))));
 }
 
@@ -964,14 +984,18 @@ void MainWindow::showPreviewOf(const QString& clipId) {
   previewSince_ = now();
   const json::Value* clip = state_.clip(state_.selectedLayerId.toStdString(), clipId.toStdString());
   monitors_->setPreviewName(clip ? text(clip->find("name")) : QString());
-  monitors_->preview()->setPicture({});
+  monitors_->preview()->clear();
+  previewAsked_.clear();
+  requestPreview();
   inspector_->setClipPicture(grid_->thumbnail(clipId));
 }
 
 // The selected clip in the preview monitor: where it plays, or else playing
 // for itself.
 void MainWindow::requestPreview() {
-  if (previewWaits_ || !engine_.connected() || !monitors_->preview()->isVisible()) return;
+  if (previewWaits_ || !engine_.connected()) return;
+  if (monitors_->preview()->textures()) { subscribePreview(); return; }
+  if (!monitors_->preview()->isVisible()) return;
   if (previewEffect_.isObject()) {
     previewWaits_ = true;
     const QSize size = monitors_->preview()->size().boundedTo({640, 360});
@@ -997,6 +1021,52 @@ void MainWindow::requestPreview() {
   });
 }
 
+// The preview monitor as the engine draws it, with each of its frames. It is
+// told again only when something about it has changed.
+void MainWindow::subscribePreview() {
+  PreviewView* view = monitors_->preview();
+  const auto side = [&](const char* key, int fallback) { const json::Value* v = state_.project().find(key); return v && v->isNumber() ? static_cast<int>(v->asNumber()) : fallback; };
+  view->setShape({side("width", 1280), side("height", 720)});
+  json::Object body{{"view", "preview"}};
+  const bool shown = view->isVisible() && !isMinimized();
+  if (shown) {
+    const QSize size = view->pictureSize().boundedTo({1920, 1080});
+    body["transport"] = "texture";
+    body["maxRate"] = preferences_.monitorRate;
+    body["width"] = std::max(16, size.width());
+    body["height"] = std::max(16, size.height());
+    body["check"] = 8 * view->devicePixelRatioF();
+    if (previewEffect_.isObject()) body["effect"] = previewEffect_;
+    else if (!previewClip_.isEmpty()) {
+      const std::string layerId = state_.selectedLayerId.toStdString(), id = previewClip_.toStdString();
+      const json::Value* clip = state_.clip(layerId, id);
+      if (!clip) { showPreviewOf(QString()); return; }
+      // A camera is not opened to look at it: it shows once it plays.
+      body["clipId"] = id;
+      body["idle"] = !pictureSource(*clip).isEmpty();
+    }
+  }
+  const std::string asked = json::serialize(body);
+  if (asked == previewAsked_) return;
+  previewAsked_ = asked;
+  engine_.request(shown ? protocol::Command::MonitorSubscribe : protocol::Command::MonitorUnsubscribe, body, [this](bool ok, const json::Value&, const QString& error) {
+    if (!ok) toasts_->post(QStringLiteral("preview-monitor"), tr("Preview monitor: %1").arg(error));
+  });
+}
+
+bool MainWindow::drawWindow(QEvent* request) {
+  if (monitor_ && monitor_->textures() && !std::exchange(outputWaits_, false) && now() - outputShown_ < 0.03) {
+    drawingHeld_ = true;
+    heldTimer_.start();
+    return true;
+  }
+  drawingHeld_ = false;
+  const double begin = now();
+  const bool done = QMainWindow::event(request);
+  ahead_ = monitor_ && monitor_->textures() && now() - begin > 0.01;
+  return done;
+}
+
 bool MainWindow::connectEngine(const EngineConnection::Options& options, QString* error) {
   statusBar()->showMessage(tr("Starting the engine…"));
   if (!engine_.start(options, error)) {
@@ -1015,9 +1085,11 @@ bool MainWindow::connectEngine(const EngineConnection::Options& options, QString
   if (!problem.isEmpty()) toasts_->post(QStringLiteral("monitor:") + problem, tr("Program monitor: %1").arg(problem));
   if (monitorTransport_ == QLatin1String("texture")) {
     TextureMonitor* texture = monitor_->enableTextures();
-    texture->release = [this](int slot) { engine_.send(protocol::Command::MonitorRelease, json::Object{{"slot", slot}}); };
+    texture->release = [this](int slot) { engine_.send(protocol::Command::MonitorRelease, json::Object{{"view", "program"}, {"slot", slot}}); };
+    monitors_->preview()->enableTextures()->release = [this](int slot) { engine_.send(protocol::Command::MonitorRelease, json::Object{{"view", "preview"}, {"slot", slot}}); };
   } else {
     monitor_->disableTextures();
+    monitors_->preview()->disableTextures();
     if (!monitor_->open(engine_.framesName(), &problem)) toasts_->post(QStringLiteral("monitor-ring"), tr("Program monitor: %1").arg(problem));
   }
   subscribed_.clear();  // a new engine knows no subscriptions
@@ -1028,6 +1100,7 @@ bool MainWindow::connectEngine(const EngineConnection::Options& options, QString
   pictured_.clear();
   pictureTries_.clear();
   pictureWaits_ = previewWaits_ = waveWaits_ = false;
+  previewAsked_.clear();
   heard_.clear();
   prepareMedia();
   // The displays outputs can go to, now and when they change.
@@ -1139,7 +1212,21 @@ void MainWindow::sendPatch() {
   engine_.request(protocol::Command::ProjectPatch, json::Object{{"base", base}, {"revision", revision_}, {"ops", list}});
 }
 
+// Once for each engine frame, a little before it: a timer of our own would give
+// some frames two states and others none, which shows in everything animated.
+void MainWindow::scheduleTick(double frameTime) {
+  constexpr double kFrame = 1.0 / 60, kLead = 0.005;
+  const double at = platform::now();
+  if (frameTime <= 0 || at - frameTime > 0.25) { frameTimer_.start(16); return; }  // no engine
+  double next = frameTime + kFrame * std::ceil((at + kLead - frameTime) / kFrame);
+  if (next < framed_ + kFrame / 2) next += kFrame;
+  framed_ = next;
+  frameTimer_.start(std::max(1, static_cast<int>(std::lround((next - kLead - at) * 1000))));
+}
+
 void MainWindow::tick() {
+  double frameTime = 0;
+  const auto again = qScopeGuard([&] { scheduleTick(frameTime); });
   if (fade_) {
     const Fade fade = *fade_;
     const double amount = std::min(1.0, (now() - fade.start) / fade.seconds);
@@ -1163,6 +1250,7 @@ void MainWindow::tick() {
   if (!loadTimer_.isActive()) sendPatch();
   // Levels of the engine's last frame: meters, and the spectra Audio Analysis reads.
   if (std::optional<Levels> levels = status_.read()) {
+    frameTime = levels->time;
     const auto show = [&](LevelMeter* meter, const std::string& id) {
       const auto found = levels->meters.find(id);
       const Levels::Meter level = found != levels->meters.end() ? found->second : Levels::Meter{};
@@ -1181,7 +1269,8 @@ void MainWindow::tick() {
     }
   }
   const double at = now();
-  const json::Value frame = state_.transportFrame(at);
+  json::Value frame = state_.transportFrame(at);
+  (*json::mutableObject(frame))["at"] = at + origin_;
   prolink_->follow().update(at);
   if (const json::Value* beat = frame.find("beat"); beat && beat->isNumber()) transport_->setBeat(beat->asNumber());
   engine_.send(protocol::Command::TransportFrame, frame);

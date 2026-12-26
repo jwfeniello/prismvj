@@ -1,6 +1,7 @@
 #include "core/engine.h"
 
 #include "audio/audio_track.h"
+#include "logic/playback.h"
 
 #include "media/gif.h"
 #include "media/png_writer.h"
@@ -405,29 +406,43 @@ Engine::Engine(Options options) : options_(std::move(options)) {
     params_ = params ? *params : json::Value();
     const json::Value* beat = body.find("beat");
     beat_ = beat && beat->isNumber() ? beat->asNumber() : -1;
+    const json::Value *at = body.find("at"), *bpm = body.find("bpm"), *paused = body.find("paused");
+    transportAt_ = at && at->isNumber() ? at->asNumber() : 0;
+    transportBeats_ = beat_ >= 0 && bpm && bpm->isNumber() && !(paused && paused->isBool() && paused->asBool()) ? bpm->asNumber() / 60 : 0;
     return json::Value(json::Object{});
   };
-  // monitor.subscribe { view, maxRate? }: only the program view, through the CPU
-  // frame ring, for now; shared textures stay with test.renderComponent's monitor.
+  // monitor.subscribe { view, maxRate?, transport? }: the program, through the
+  // CPU frame ring or shared textures, or the preview, through textures.
   handlers_[static_cast<std::uint16_t>(Command::MonitorSubscribe)] = [this](const json::Value& body) {
     std::lock_guard lock(mutex_);
     const json::Value* view = body.find("view");
     const std::string name = view && view->isString() ? view->asString() : "";
+#ifdef PRISM_HAS_GPU
+    if (name == "preview") return subscribePreview(body);
+#endif
     if (name != "program") throw ipc::CommandError("unimplemented:monitor-view:" + name);
     if (!ring_) throw ipc::CommandError("Monitors need the engine started with --frames.");
     const json::Value* rate = body.find("maxRate");
-    ringMonitor_.maxRate = rate && rate->isNumber() && rate->asNumber() > 0 ? std::min(240.0, rate->asNumber()) : 30;
+    ringMonitor_.pace = {rate && rate->isNumber() && rate->asNumber() > 0 ? std::min(240.0, rate->asNumber()) : 30, -1};
     const json::Value* transport = body.find("transport");
     const bool textures = transport && transport->isString() && transport->asString() == "texture";
     if (textures && !options_.parentPid) throw ipc::CommandError("Shared monitor frames need --parent.");
     ringMonitor_.textures = textures;
     ringMonitor_.program = true;
-    ringMonitor_.last = -1;
-    return json::Value(json::Object{{"view", "program"}, {"transport", textures ? "texture" : "ring"}, {"maxRate", ringMonitor_.maxRate},
+    return json::Value(json::Object{{"view", "program"}, {"transport", textures ? "texture" : "ring"}, {"maxRate", ringMonitor_.pace.maxRate},
                                     {"maxPixels", static_cast<double>(ring_->maxPixels())}});
   };
-  handlers_[static_cast<std::uint16_t>(Command::MonitorUnsubscribe)] = [this](const json::Value&) {
+  handlers_[static_cast<std::uint16_t>(Command::MonitorUnsubscribe)] = [this](const json::Value& body) {
     std::lock_guard lock(mutex_);
+    const json::Value* view = body.find("view");
+#ifdef PRISM_HAS_GPU
+    if (view && view->isString() && view->asString() == "preview") {
+      preview_.on = false;
+      if (compositor_) compositor_->watch("");
+      return json::Value(json::Object{});
+    }
+#endif
+    (void)view;
     ringMonitor_.program = false;
     return json::Value(json::Object{});
   };
@@ -435,7 +450,9 @@ Engine::Engine(Options options) : options_(std::move(options)) {
     std::lock_guard lock(mutex_);
     const json::Value* slot = body.find("slot");
     if (!slot || !slot->isNumber()) throw ipc::CommandError("monitor.release needs \"slot\".");
-    if (monitor_) monitor_->release(static_cast<int>(slot->asNumber()));
+    const json::Value* view = body.find("view");
+    output::SharedMonitor* shared = view && view->isString() && view->asString() == "preview" ? preview_.monitor.get() : monitor_.get();
+    if (shared) shared->release(static_cast<int>(slot->asNumber()));
     return json::Value(json::Object{});
   };
 #endif
@@ -455,6 +472,8 @@ Engine::~Engine() {
 #ifdef PRISM_HAS_GPU
   ringReadback_.reset();  // their workers write to the ring and the sender
   ndiReadback_.reset();
+  monitor_.reset();  // and theirs post events
+  preview_.monitor.reset();
 #endif
 #if defined(PRISM_HAS_GPU) && defined(PRISM_HAS_FFMPEG)
   // A recording still running is completed, not lost.
@@ -494,23 +513,34 @@ std::uint64_t Engine::renderFrame(double now) {
   }
 #endif
   ++frame_;
-  if (lastFrameTime_ > 0 && now > lastFrameTime_) {
-    const double instant = 1.0 / (now - lastFrameTime_);
+#ifdef PRISM_HAS_GPU
+#ifdef PRISM_HAS_FFMPEG
+  toDisplay_ = !recorder_;
+#endif
+  if (displayClock_ && now > displayAsked_ + 1) {
+    displayAsked_ = now;
+    displayClock_->follow(displayWindow());
+  }
+#endif
+  // Judged by when it came; `now` is when it was due.
+  const double came = options_.testMode ? now : asked;
+  if (lastFrameTime_ > 0 && came > lastFrameTime_) {
+    const double instant = 1.0 / (came - lastFrameTime_);
     fps_ = fps_ > 0 ? fps_ * 0.9 + instant * 0.1 : instant;
     // Gaps over one and a half frames: how many did not happen.
-    const double frames = (now - lastFrameTime_) * options_.frameRate;
+    const double frames = (came - lastFrameTime_) * options_.frameRate;
     if (!options_.testMode && frames > 1.5) {
       missed_ += static_cast<std::uint32_t>(std::lround(frames)) - 1;
       // Why, for the log: what the frame before took, or the system woke this thread late.
       if (frame_ > 60 && now > lateLogged_ + 1) {
         lateLogged_ = now;
-        if (behind_) std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: the GPU was behind\n", static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000);
+        if (behind_) std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: the GPU was behind\n", static_cast<unsigned long long>(frame_), (came - lastFrameTime_) * 1000);
         else std::fprintf(stderr, "prism-engine: frame %llu came %.1f ms after the last: woken %.1f ms late; the last one waited %.1f ms for command %d, drew in %.1f ms, sent in %.1f ms (%.1f ms for %s)\n",
-                     static_cast<unsigned long long>(frame_), (now - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, waitedFor_, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
+                     static_cast<unsigned long long>(frame_), (came - lastFrameTime_) * 1000, wokenLate_ * 1000, lastWaited_ * 1000, waitedFor_, lastDrawn_ * 1000, lastSent_ * 1000, longestStep_ * 1000, longestName_);
       }
     }
   }
-  lastFrameTime_ = now;
+  lastFrameTime_ = came;
   behind_ = false;
   lastWaited_ = started - asked;
   waitedFor_ = answering;
@@ -522,7 +552,10 @@ std::uint64_t Engine::renderFrame(double now) {
     try {
       device_->beginTiming();
       analyseAudio();
-      compositor_->render(voices_, now, beat_, &params_);
+      // Where the clips are at this frame, not where they were when the interface last said.
+      const double since = transportAt_ > 0 ? now - transportAt_ : 0;
+      shownVoices_ = since != 0 ? logic::advanceVoices(voices_, since) : voices_;
+      compositor_->render(shownVoices_, now, beat_ >= 0 ? std::max(0.0, beat_ + since * transportBeats_) : beat_, &params_);
       readComposition_ = true;
       device_->endTiming();
       drawn = platform::now();
@@ -559,8 +592,22 @@ std::uint64_t Engine::renderFrame(double now) {
       took("the outputs");
       recordFrame(now);
       took("the recording");
-      monitorToRing(now);
-      took("the preview");
+      // A monitor that fails is turned off; the output goes on.
+      // The preview first: the interface shows both when the output's comes.
+      try {
+        previewToMonitor(now);
+      } catch (const std::exception& problem) {
+        preview_.on = false;
+        compositorErrors_.push_back(std::string("preview monitor: ") + problem.what());
+      }
+      took("the preview monitor");
+      try {
+        monitorToRing(now);
+      } catch (const std::exception& problem) {
+        ringMonitor_.program = false;
+        compositorErrors_.push_back(std::string("monitor: ") + problem.what());
+      }
+      took("the output monitor");
       if (!options_.testMode) device_->frameSent(now);
     } catch (const std::exception& problem) {
       compositorErrors_.push_back(std::string("render:") + problem.what());
@@ -589,26 +636,19 @@ void Engine::monitorToRing(double now) {
 #ifdef PRISM_HAS_GPU
   if (!ringMonitor_.program || !ring_ || !device_ || !compositor_ || !compositor_->output()) return;
   if (ringReadback_) ringReadback_->pump();
-  if (ringMonitor_.last >= 0 && now - ringMonitor_.last < 1.0 / ringMonitor_.maxRate) return;
+  if (monitor_) monitor_->pump();
+  if (!ringMonitor_.pace.ready(now, options_.frameRate)) return;
   const gpu::Texture& frame = *compositor_->output();
   if (ringMonitor_.textures) {
-    ringMonitor_.last = now;
-    try {
-      if (!monitor_) monitor_ = std::make_unique<output::SharedMonitor>(*device_, options_.parentPid);
-      const output::MonitorFrame published = monitor_->publish(frame);
-      char handle[32];
-      std::snprintf(handle, sizeof handle, "0x%llx", static_cast<unsigned long long>(published.handle));
+    if (!monitor_) monitor_ = std::make_unique<output::SharedMonitor>(*device_, options_.parentPid);
+    if (monitor_->publish(frame, [this, now](const output::MonitorFrame& drawn) { postMonitorFrame("program", drawn, now); })) {
       ++ringMonitor_.frames;
-      postEvent(protocol::Event::MonitorFrame, json::Object{{"view", "program"}, {"slot", static_cast<double>(published.slot)}, {"handle", std::string(handle)},
-                                                             {"width", static_cast<double>(published.width)}, {"height", static_cast<double>(published.height)},
-                                                             {"format", "rgba"}, {"stamp", now}});
-    } catch (const std::runtime_error&) {
-      ++ringMonitor_.skipped;  // every slot still held by the UI: skip this frame
-    }
+      ringMonitor_.pace.sent(now);
+    } else ++ringMonitor_.skipped;  // every slot still held by the UI: the next frame makes up for it
     return;
   }
   if (static_cast<std::size_t>(frame.width()) * frame.height() > ring_->maxPixels()) return;
-  ringMonitor_.last = now;
+  ringMonitor_.pace.sent(now);
   if (options_.testMode) {
     const std::vector<std::uint8_t> pixels = device_->readPixels(frame, 0, 0, frame.width(), frame.height());
     if (ring_->write(pixels.data(), frame.width(), frame.height(), now, ++ringFrame_) >= 0) ++ringMonitor_.frames;
@@ -1205,9 +1245,89 @@ json::Value Engine::clipPreview(const json::Value& body) {
   const json::Value* effect = body.find("effect");
   if (!effect && (!id || !id->isString())) throw ipc::CommandError("\"clipId\" is required.");
   if (!device_ || lost_ || !compositor_ || !readComposition_ || !compositor_->output()) throw ipc::CommandError("Nothing has been rendered yet.");
-  const gpu::Texture* picture = effect ? compositor_->effectPicture(*effect) : compositor_->clipPicture(id->asString(), time && time->isNumber() ? time->asNumber() : 0, lastFrameTime_);
+  // A clip that plays is shown where it plays: elsewhere would send its movie there and back.
+  const auto playing = effect ? std::nullopt : playingAt(id->asString());
+  const gpu::Texture* picture = effect ? compositor_->effectPicture(*effect) : compositor_->clipPicture(id->asString(), playing ? *playing : time && time->isNumber() ? time->asNumber() : 0, lastFrameTime_);
   if (!picture) throw ipc::CommandError("That clip has no picture yet.");
   return smallPicture(*picture, body, lock);
+}
+
+std::optional<double> Engine::playingAt(const std::string& clipId) const {
+  if (shownVoices_.isArray())
+    for (const json::Value& voice : shownVoices_.asArray()) {
+      const json::Value *id = voice.find("clipId"), *time = voice.find("time");
+      if (id && id->isString() && id->asString() == clipId && time && time->isNumber()) return time->asNumber();
+    }
+  return std::nullopt;
+}
+
+void Engine::postMonitorFrame(const char* view, const output::MonitorFrame& frame, double now) {
+  char handle[32];
+  std::snprintf(handle, sizeof handle, "0x%llx", static_cast<unsigned long long>(frame.handle));
+  postEvent(protocol::Event::MonitorFrame, json::Object{{"view", view}, {"slot", static_cast<double>(frame.slot)}, {"handle", std::string(handle)},
+                                                         {"width", static_cast<double>(frame.width)}, {"height", static_cast<double>(frame.height)},
+                                                         {"format", "rgba"}, {"stamp", now}});
+}
+
+// monitor.subscribe { view: "preview", transport: "texture", clipId | effect,
+// idle?, width, height, check?, maxRate? }: again for every change; neither a
+// clip nor an effect clears it.
+json::Value Engine::subscribePreview(const json::Value& body) {
+  const json::Value* transport = body.find("transport");
+  if (!transport || !transport->isString() || transport->asString() != "texture") throw ipc::CommandError("The preview view needs \"transport\": \"texture\".");
+  if (!options_.parentPid) throw ipc::CommandError("Shared monitor frames need --parent.");
+  if (!device_ || !compositor_) throw ipc::CommandError("No GPU device: " + gpuError_);
+  const auto number = [&](const char* key, double fallback, double low, double high) { const json::Value* v = body.find(key); return v && v->isNumber() ? std::clamp(v->asNumber(), low, high) : fallback; };
+  const json::Value *id = body.find("clipId"), *effect = body.find("effect");
+  const std::string clipId = id && id->isString() ? id->asString() : "";
+  if (!preview_.on || clipId != preview_.clipId) preview_.since = -1;  // a clip that does not play starts over
+  preview_.on = true;
+  preview_.blank = false;
+  preview_.clipId = clipId;
+  preview_.effect = effect ? *effect : json::Value();
+  const json::Value* idle = body.find("idle");
+  preview_.idle = !idle || !idle->isBool() || idle->asBool();
+  preview_.width = static_cast<std::uint32_t>(number("width", 640, 16, 1920));
+  preview_.height = static_cast<std::uint32_t>(number("height", 360, 16, 1080));
+  preview_.check = number("check", 8, 1, 256);
+  preview_.pace = {number("maxRate", 30, 1, 240), -1};
+  compositor_->watch(preview_.effect.isObject() ? "" : clipId);
+  return json::Object{{"view", "preview"}, {"transport", "texture"}, {"maxRate", preview_.pace.maxRate}};
+}
+
+void Engine::previewToMonitor(double now) {
+  if (preview_.monitor) preview_.monitor->pump();
+  if (!preview_.on || !preview_.pace.ready(now, options_.frameRate)) return;
+  const gpu::Texture* picture = nullptr;
+  if (preview_.effect.isObject()) picture = compositor_->effectPicture(preview_.effect);
+  else if (!preview_.clipId.empty() && !(picture = compositor_->watched())) {
+    if (preview_.since < 0) preview_.since = now;
+    const auto playing = playingAt(preview_.clipId);  // on a layer that is not shown
+    if (playing) picture = compositor_->clipPicture(preview_.clipId, *playing, now);
+    else if (preview_.idle) picture = compositor_->idlePicture(preview_.clipId, now - preview_.since);
+  }
+  if (!picture && preview_.blank) return;
+  static const char* const kChecked = R"(#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D uImage;
+uniform vec2 uSize;
+uniform float uCheck;
+uniform float uShown;
+void main() {
+  vec2 at = floor(vec2(uv.x, 1.0 - uv.y) * uSize / uCheck);
+  vec4 top = texture(uImage, uv) * uShown;
+  frag = vec4(top.rgb + (1.0 - top.a) * vec3(mod(at.x + at.y, 2.0) < 0.5 ? 0.2118 : 0.0), 1.0);
+}
+)";
+  if (!preview_.picture || preview_.picture->width() != preview_.width || preview_.picture->height() != preview_.height) preview_.picture = device_->createTexture(preview_.width, preview_.height);
+  device_->draw(program(gpu::kFullscreenVertexShader, kChecked, gpu::Filter::Linear), *preview_.picture,
+                {{"uSize", {static_cast<double>(preview_.width), static_cast<double>(preview_.height)}}, {"uCheck", {preview_.check}}, {"uShown", {picture ? 1.0 : 0.0}}}, {{"uImage", picture ? picture : compositor_->output()}});
+  if (!preview_.monitor) preview_.monitor = std::make_unique<output::SharedMonitor>(*device_, options_.parentPid);
+  if (!preview_.monitor->publish(*preview_.picture, [this, now](const output::MonitorFrame& drawn) { postMonitorFrame("preview", drawn, now); })) return;
+  preview_.blank = !picture;
+  preview_.pace.sent(now);
 }
 
 // audio.waveform { path }: 256 peaks of a file's sound as base64 bytes, or
@@ -1435,6 +1555,13 @@ void Engine::collectRecording(bool all) {
 #endif
 }
 
+void* Engine::displayWindow() const {
+  if (windows_)
+    for (const auto& [id, screen] : screens_)
+      if (const auto window = windows_->state(id); window && window->visible) return window->window;
+  return nullptr;
+}
+
 json::Value Engine::screensState() const {
   json::Object out;
   for (const auto& [id, screen] : screens_)
@@ -1539,13 +1666,28 @@ void Engine::run(const std::atomic<bool>& stop) {
   // Before encoders, decoders and other programs; it sleeps most of the time.
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
   const platform::MultimediaThread multimedia;
+#ifdef PRISM_HAS_GPU
+  {
+    std::lock_guard lock(mutex_);
+    displayClock_ = std::make_unique<output::DisplayClock>();
+  }
+#endif
   // Sleep alone wakes on the system tick, up to 15.6 ms late.
   const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 #endif
   while (!stop.load()) {
     wokenLate_ = std::max(0.0, std::chrono::duration<double>(clock::now() - next).count());
-    renderFrame(platform::now());
+    // The time the frame was due, not the moment this thread woke: movies and
+    // movement go on by the same step from each frame to the next.
+    const double late = std::chrono::duration<double>(clock::now() - next).count();
+    renderFrame(platform::now() - (late > 0 && late < 1 / options_.frameRate ? late : 0));
     next += period;
+#ifdef PRISM_HAS_GPU
+    if (displayClock_ && toDisplay_) {
+      const double due = platform::now() + std::chrono::duration<double>(next - clock::now()).count();
+      next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(output::towardsDisplay(due, 1 / options_.frameRate, displayClock_->refresh())));
+    }
+#endif
     const auto current = clock::now();
     if (next < current) next = current;  // a stall drops frames instead of bursting to catch up
 #ifdef _WIN32
@@ -1662,7 +1804,7 @@ json::Value Engine::renderComponent(const json::Value& body) {
     try {
       if (!monitor_) monitor_ = std::make_unique<output::SharedMonitor>(*device_, options_.parentPid);
       const double publishing = platform::now();
-      const output::MonitorFrame frame = monitor_->publish(*target);
+      const output::MonitorFrame frame = monitor_->publishNow(*target);
       char handle[32];
       std::snprintf(handle, sizeof handle, "0x%llx", static_cast<unsigned long long>(frame.handle));
       reply["monitor"] = json::Object{{"slot", static_cast<double>(frame.slot)}, {"handle", std::string(handle)}, {"width", static_cast<double>(frame.width)},
@@ -1710,6 +1852,9 @@ void Engine::loseDevice() {
   screenSources_.clear();
   spout_.reset();
   monitor_.reset();
+  preview_.monitor.reset();
+  preview_.picture.reset();
+  preview_.blank = false;
   compositor_.reset();
   lastFrame_.reset();
   programs_.clear();

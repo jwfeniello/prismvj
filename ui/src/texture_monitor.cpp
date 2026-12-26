@@ -50,7 +50,7 @@ void TextureMonitor::drop(const Pending& frame) {
   if (release && frame.slot >= 0) release(frame.slot);
 }
 
-void TextureMonitor::present(const json::Value& frame) {
+void TextureMonitor::present(const json::Value& frame, bool later) {
   Pending next{handleOf(frame.find("handle")), static_cast<int>(number(frame.find("slot"))),
                QSize(static_cast<int>(number(frame.find("width"))), static_cast<int>(number(frame.find("height"))))};
   if (!next.handle || next.slot < 0 || next.size.isEmpty()) return;
@@ -63,7 +63,7 @@ void TextureMonitor::present(const json::Value& frame) {
     return;
   }
   if (fixedColorBufferSize() != next.size) setFixedColorBufferSize(next.size);
-  update();
+  if (!later) update();
 }
 
 void TextureMonitor::initialize(QRhiCommandBuffer*) {

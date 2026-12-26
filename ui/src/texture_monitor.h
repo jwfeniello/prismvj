@@ -26,10 +26,12 @@ class TextureMonitor : public QRhiWidget {
   ~TextureMonitor() override;
 
   // A monitor.frame body: { slot, handle: "0x...", width, height }.
-  void present(const json::Value& frame);
+  // Shown at once, or with `later` whenever the window is next drawn.
+  void present(const json::Value& frame, bool later = false);
   // Gives a slot back to the engine (monitor.release).
   std::function<void(int slot)> release;
 
+  bool waiting() const { return pending_.has_value(); }
   std::uint64_t framesShown() const { return shown_; }
   QSize frameSize() const { return size_; }
   // False when Qt's RHI is not Direct3D 11 here (another platform or backend).

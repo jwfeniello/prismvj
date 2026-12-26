@@ -111,7 +111,8 @@ void IsfRuntime::setAudio(std::vector<std::uint8_t> wave, std::vector<std::uint8
   fft_ = std::move(fft);
 }
 
-IsfRuntime::IsfRuntime(gpu::Device& device, std::function<void(const std::string&)> report) : device_(device), report_(std::move(report)) {
+IsfRuntime::IsfRuntime(gpu::Device& device, std::function<void(const std::string&)> report, Compile compile, Decode decode)
+    : device_(device), report_(std::move(report)), compile_(std::move(compile)), decode_(std::move(decode)) {
   unpremultiply_ = device_.createProgram(gpu::kFullscreenVertexShader, kUnpremultiply);
   premultiply_ = device_.createProgram(gpu::kFullscreenVertexShader, kPremultiply);
 }
@@ -151,28 +152,23 @@ const gpu::Texture* IsfRuntime::audioTexture(const std::string& role, std::uint3
     data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = static_cast<std::uint8_t>(std::clamp(value, 0.0, 255.0));
     data[i * 4 + 3] = 255;
   }
-  slot.texture = device_.createTexture(count, 1, data.data());
+  device_.fill(slot.texture, count, 1, data.data());
   slot.frame = frame_;
   return slot.texture.get();
 }
 
 const gpu::Texture* IsfRuntime::asset(const std::string& url) {
   if (url.empty() || badAssets_.count(url)) return nullptr;
-  auto& slot = assets_[url];
-  if (slot) return slot.get();
-  try {
-    const media::Image image = media::decodeDataUrl(url);
-    const std::size_t row = static_cast<std::size_t>(image.width) * 4;
-    std::vector<std::uint8_t> flipped(image.rgba.size());
-    for (std::uint32_t y = 0; y < image.height; ++y) std::copy_n(image.rgba.data() + row * (image.height - 1 - y), row, flipped.data() + row * y);
-    slot = device_.createTexture(image.width, image.height, flipped.data());
-  } catch (const std::exception& problem) {
-    assets_.erase(url);
+  if (const auto found = assets_.find(url); found != assets_.end()) return found->second.get();
+  std::string error;
+  const std::shared_ptr<const media::Image> image = decode_(url, error);
+  if (!image) {
+    if (error.empty()) return nullptr;  // still being decoded
     badAssets_[url] = true;
-    report_(std::string("isf-image: ") + problem.what());
+    report_("isf-image: " + error);
     return nullptr;
   }
-  return slot.get();
+  return (assets_[url] = device_.createTexture(image->width, image->height, image->rgba.data())).get();
 }
 
 void IsfRuntime::beginFrame() {
@@ -191,16 +187,13 @@ const gpu::Texture* IsfRuntime::run(const std::string& key, const json::Value& e
   const std::string vertex = text(*program, "vertex"), fragment = text(*program, "fragment");
   const std::string programKey = id + '\0' + vertex + '\0' + fragment;
   if (failed_.count(programKey)) return nullptr;
-  auto& compiled = programs_[programKey];
+  std::string error;
+  gpu::Program* compiled = compile_("isf:" + programKey, vertex, fragment, error);
   if (!compiled) {
-    try {
-      compiled = device_.createProgram(vertex, fragment);
-    } catch (const std::exception& problem) {
-      failed_[programKey] = true;
-      programs_.erase(programKey);
-      report_("compile:isf:" + id + ": " + std::string(problem.what()).substr(0, 600));
-      return nullptr;
-    }
+    if (error.empty()) return nullptr;  // still being compiled
+    failed_[programKey] = true;
+    report_("compile:isf:" + id + ": " + error.substr(0, 600));
+    return nullptr;
   }
   gpu::Program& shader = *compiled;
 

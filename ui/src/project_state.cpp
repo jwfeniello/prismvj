@@ -1215,9 +1215,10 @@ std::vector<json::Value> ProjectState::takeOps() {
 
 json::Value ProjectState::transportFrame(double now) {
   bind();
-  const json::Value frames = transport_.tick(now);
+  json::Value frames = transport_.tick(now);
   params_ = animatedParams(frames, lastFrame_ < 0 ? 0 : std::max(0.0, now - lastFrame_), transport_.beat());
   lastFrame_ = now;
+  transport_.describe(frames);
   const json::Value* bpm = project_.find("bpm");
   const json::Value* paused = project_.find("paused");
   return json::Object{{"stamp", now * 1000.0}, {"beat", transport_.beat()}, {"bpm", bpm ? *bpm : json::Value(120)},

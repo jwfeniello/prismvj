@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "gpu/device.h"
+#include "media/image_decoder.h"
 #include "protocol/json.h"
 
 namespace prism::core {
@@ -29,12 +30,17 @@ struct IsfSources {
 
 class IsfRuntime {
  public:
-  IsfRuntime(gpu::Device& device, std::function<void(const std::string&)> report);
+  // `compile`: a program by key, or null with the reason in `error`, or null
+  // while a worker compiles it. `decode`: the same for a data: URL's image.
+  // Neither may hold up the frame loop: a long shader takes 100 ms and more.
+  using Compile = std::function<gpu::Program*(const std::string& key, const std::string& vertex, const std::string& fragment, std::string& error)>;
+  using Decode = std::function<std::shared_ptr<const media::Image>(const std::string& url, std::string& error)>;
+  IsfRuntime(gpu::Device& device, std::function<void(const std::string&)> report, Compile compile, Decode decode);
   ~IsfRuntime();
 
   // `entry` is a catalog entry of kind "isf" ({ id, params, isf: { program,
   // passes, uniforms, images } }). Returns the premultiplied output (owned by
-  // the instance) or null if the program does not compile.
+  // the instance) or null if the program does not compile, or has not yet.
   const gpu::Texture* run(const std::string& key, const json::Value& entry, const IsfSources& sources, const json::Value* params,
                           double progress, double time, std::uint32_t width, std::uint32_t height);
 
@@ -67,8 +73,9 @@ class IsfRuntime {
 
   gpu::Device& device_;
   std::function<void(const std::string&)> report_;
+  Compile compile_;
+  Decode decode_;
   std::unique_ptr<gpu::Program> unpremultiply_, premultiply_;
-  std::map<std::string, std::unique_ptr<gpu::Program>> programs_;  // by definition id + source
   std::map<std::string, bool> failed_;
   std::map<std::string, Instance> instances_;
   struct AudioTexture { std::unique_ptr<gpu::Texture> texture; std::uint64_t frame = ~0ull; };
