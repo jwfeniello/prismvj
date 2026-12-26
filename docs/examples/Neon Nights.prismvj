@@ -1,0 +1,4802 @@
+{
+ "version": 1,
+ "id": "neon-nights",
+ "name": "Neon Nights",
+ "description": "Eight looks made only with the generators and effects of PrismVJ. Trigger a column to play one.",
+ "columns": 8,
+ "rotationX": 0,
+ "rotationY": 0,
+ "anchorX": 0,
+ "anchorY": 0,
+ "anchorZ": 0,
+ "triggerStyle": "normal",
+ "clipTarget": "own",
+ "directionPin": null,
+ "av": 1,
+ "mask": null,
+ "renderOrder": [
+  "effects",
+  "mask",
+  "transform"
+ ],
+ "dashboard": [
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  },
+  {
+   "key": null,
+   "value": 0
+  }
+ ],
+ "width": 1920,
+ "height": 1080,
+ "bpm": 124,
+ "masterOpacity": 1,
+ "masterVolume": 1,
+ "pan": 0,
+ "scale": 1,
+ "x": 0,
+ "y": 0,
+ "rotation": 0,
+ "crossfader": 0.5,
+ "crossfaderBlend": "normal",
+ "crossfaderCurve": "overlap",
+ "crossfaderBehaviour": "fade",
+ "speed": 1,
+ "paused": false,
+ "blackout": false,
+ "bypass": false,
+ "quantize": 0,
+ "selectedDeckId": "main-set",
+ "decks": [
+  {
+   "id": "main-set",
+   "name": "Main set"
+  }
+ ],
+ "layers": [
+  {
+   "id": "layer-backdrop",
+   "name": "Backdrop",
+   "dashboard": [
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    }
+   ],
+   "opacity": 1,
+   "volume": 1,
+   "av": 1,
+   "pan": 0,
+   "ignoreColumn": false,
+   "mask": null,
+   "renderOrder": [
+    "effects",
+    "mask",
+    "transform"
+   ],
+   "scale": 1,
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "rotationX": 0,
+   "rotationY": 0,
+   "anchorX": 0,
+   "anchorY": 0,
+   "anchorZ": 0,
+   "blend": "normal",
+   "width": null,
+   "height": null,
+   "widthEnabled": false,
+   "heightEnabled": false,
+   "blendFavorites": [
+    "normal",
+    "add",
+    "screen"
+   ],
+   "transitionMode": "normal",
+   "group": "none",
+   "bypass": false,
+   "solo": false,
+   "transition": 0.5,
+   "autoPilot": "off",
+   "groupId": null,
+   "maskMode": "none",
+   "locked": false,
+   "clips": {
+    "main-set": [
+     {
+      "id": "backdrop-1",
+      "name": "Neon tunnel",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "tunnel",
+      "params": {
+       "colorA": "#ff2e88",
+       "colorB": "#12063a",
+       "depth": 0.45,
+       "segments": 12,
+       "twist": 0.35,
+       "fog": 0.8,
+       "speed": 0.6,
+       "style": 0,
+       "center": [
+        0.5,
+        0.5
+       ]
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-1",
+        "type": "chromatic-aberration",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.012,
+         "mode": 0,
+         "angle": 0,
+         "center": [
+          0.5,
+          0.5
+         ]
+        },
+        "animations": {
+         "amount": {
+          "mode": "bpm",
+          "valueType": "float",
+          "count": 2,
+          "min": 0.002,
+          "max": 0.03,
+          "duration": 4,
+          "beats": 4,
+          "speed": 1,
+          "direction": 1,
+          "loop": "pingpong",
+          "shape": "ramp",
+          "inPoint": 0,
+          "outPoint": 1,
+          "phase": 0,
+          "points": [
+           [
+            0,
+            0
+           ],
+           [
+            1,
+            1
+           ]
+          ],
+          "stepped": false,
+          "dial": 0,
+          "invert": false,
+          "fft": {
+           "source": "composition",
+           "lo": 0,
+           "hi": 0.3,
+           "gain": 1,
+           "fall": 0.5,
+           "response": "up"
+          }
+         }
+        }
+       },
+       {
+        "id": "fx-2",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.45,
+         "radius": 18,
+         "intensity": 1.1,
+         "tint": "#22e0ff"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-2",
+      "name": "Liquid",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "liquid",
+      "params": {
+       "scale": 0.8,
+       "warp": 1.6,
+       "hue": 0.78,
+       "saturation": 1,
+       "speed": 0.2
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-3",
+        "type": "gradient-map",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "color1": "#0b0330",
+         "color2": "#ff2e88",
+         "color3": "#8ff0ff",
+         "repeat": 2,
+         "offset": 0,
+         "speed": 0
+        },
+        "animations": {}
+       },
+       {
+        "id": "fx-4",
+        "type": "vignette",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.55,
+         "size": 0.55,
+         "softness": 0.45,
+         "roundness": 1,
+         "color": "#000000"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-3",
+      "name": "Julia",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "julia",
+      "params": {
+       "zoom": 0.85,
+       "hue": 0.72,
+       "cycle": 0.08,
+       "density": 1.6,
+       "morph": 1.2,
+       "real": -0.8,
+       "imag": 0.156,
+       "iterations": 48,
+       "spin": 0,
+       "inside": "#000000"
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-5",
+        "type": "kaleidoscope-fx",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "segments": 6,
+         "rotation": 0,
+         "speed": 0.125,
+         "offset": [
+          0.5,
+          0.5
+         ],
+         "zoom": 1
+        },
+        "animations": {}
+       },
+       {
+        "id": "fx-6",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.5,
+         "radius": 14,
+         "intensity": 0.7,
+         "tint": "#ffffff"
+        },
+        "animations": {}
+       },
+       {
+        "id": "fx-7",
+        "type": "vignette",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.4,
+         "size": 0.55,
+         "softness": 0.45,
+         "roundness": 1,
+         "color": "#000000"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-4",
+      "name": "Dusk",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "gradient",
+      "params": {
+       "style": 0,
+       "colorA": "#ff4d6d",
+       "colorB": "#16063f",
+       "angle": 90,
+       "center": [
+        0.5,
+        0.4
+       ],
+       "scale": 1.1,
+       "repeat": 0,
+       "speed": 0
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-5",
+      "name": "Cells",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "voronoi",
+      "params": {
+       "style": 0,
+       "random": false,
+       "colorA": "#4a1fb0",
+       "colorB": "#070d2e",
+       "edgeColor": "#22e0ff",
+       "scale": 6,
+       "edge": 0.03,
+       "speed": 0.6
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-8",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.6,
+         "radius": 16,
+         "intensity": 0.8,
+         "tint": "#22e0ff"
+        },
+        "animations": {}
+       },
+       {
+        "id": "fx-9",
+        "type": "vignette",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.5,
+         "size": 0.55,
+         "softness": 0.45,
+         "roundness": 1,
+         "color": "#000000"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-6",
+      "name": "Deep space",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "starfield",
+      "params": {
+       "density": 0.55,
+       "size": 1.6,
+       "twinkle": 0.5,
+       "speed": 0.9,
+       "background": "#05020f",
+       "color": "#cfe4ff",
+       "center": [
+        0.5,
+        0.5
+       ]
+      },
+      "color": "#cfe4ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-10",
+        "type": "zoom-blur",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.18,
+         "center": [
+          0.5,
+          0.5
+         ]
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-7",
+      "name": "Silk",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "fractal-noise",
+      "params": {
+       "colorA": "#1b0a4e",
+       "colorB": "#ff2e88",
+       "scale": 2.4,
+       "octaves": 4,
+       "warp": 2.4,
+       "contrast": 1.8,
+       "speed": 0.25,
+       "style": 0,
+       "brightness": 0
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-11",
+        "type": "polar-kaleido",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "segments": 4,
+         "twist": 0.5,
+         "zoom": 1,
+         "speed": 0.25
+        },
+        "animations": {}
+       },
+       {
+        "id": "fx-12",
+        "type": "hue-rotate",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "hue": 0,
+         "speed": 0
+        },
+        "animations": {
+         "hue": {
+          "mode": "bpm",
+          "valueType": "float",
+          "count": 2,
+          "min": 0,
+          "max": 1,
+          "duration": 4,
+          "beats": 32,
+          "speed": 1,
+          "direction": 1,
+          "loop": "loop",
+          "shape": "ramp",
+          "inPoint": 0,
+          "outPoint": 1,
+          "phase": 0,
+          "points": [
+           [
+            0,
+            0
+           ],
+           [
+            1,
+            1
+           ]
+          ],
+          "stepped": false,
+          "dial": 0,
+          "invert": false,
+          "fft": {
+           "source": "composition",
+           "lo": 0,
+           "hi": 0.3,
+           "gain": 1,
+           "fall": 0.5,
+           "response": "up"
+          }
+         }
+        }
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "backdrop-8",
+      "name": "Night sky",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "clouds",
+      "params": {
+       "sky": "#12083a",
+       "cloud": "#5a2ca0",
+       "shade": "#1c1050",
+       "scale": 2.2,
+       "coverage": 0.55,
+       "speed": 0.1,
+       "softness": 0.25,
+       "detail": 6
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-13",
+        "type": "vignette",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.6,
+         "size": 0.55,
+         "softness": 0.45,
+         "roundness": 1,
+         "color": "#000000"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     }
+    ]
+   },
+   "activeClipId": "backdrop-1",
+   "effects": [],
+   "audioEffects": [],
+   "animations": {}
+  },
+  {
+   "id": "layer-shapes",
+   "name": "Shapes",
+   "dashboard": [
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    }
+   ],
+   "opacity": 1,
+   "volume": 1,
+   "av": 1,
+   "pan": 0,
+   "ignoreColumn": false,
+   "mask": null,
+   "renderOrder": [
+    "effects",
+    "mask",
+    "transform"
+   ],
+   "scale": 1,
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "rotationX": 0,
+   "rotationY": 0,
+   "anchorX": 0,
+   "anchorY": 0,
+   "anchorZ": 0,
+   "blend": "screen",
+   "width": null,
+   "height": null,
+   "widthEnabled": false,
+   "heightEnabled": false,
+   "blendFavorites": [
+    "normal",
+    "add",
+    "screen"
+   ],
+   "transitionMode": "normal",
+   "group": "none",
+   "bypass": false,
+   "solo": false,
+   "transition": 0.5,
+   "autoPilot": "off",
+   "groupId": null,
+   "maskMode": "none",
+   "locked": false,
+   "clips": {
+    "main-set": [
+     {
+      "id": "shapes-1",
+      "name": "Hexagon",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "polygon",
+      "params": {
+       "sides": 6,
+       "size": 0.3,
+       "style": 1,
+       "stroke": "#22e0ff",
+       "strokeWidth": 0.014,
+       "spin": 0.08,
+       "softness": 0.004,
+       "rotation": 0,
+       "position": [
+        0.5,
+        0.5
+       ],
+       "fill": "#ff6a38",
+       "background": "#00000000"
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-14",
+        "type": "feedback",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.9,
+         "zoom": 1.05,
+         "rotation": 1.2,
+         "hueShift": 0.012,
+         "offsetX": 0,
+         "offsetY": 0,
+         "mode": 2
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-2",
+      "name": "Flower",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "kaleido-flower",
+      "params": {
+       "colorA": "#ff2e88",
+       "colorB": "#ffb13d",
+       "petals": 10,
+       "layers": 5,
+       "size": 0.4,
+       "depth": 0.55,
+       "background": "#00000000",
+       "roundness": 0.7,
+       "speed": 0.15
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-15",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.5,
+         "radius": 14,
+         "intensity": 0.8,
+         "tint": "#ffffff"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-3",
+      "name": "Pulse rings",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "concentric-rings",
+      "params": {
+       "color": "#22e0ff",
+       "color2": "#7a3cff",
+       "count": 9,
+       "size": 0.5,
+       "width": 0.16,
+       "style": 1,
+       "speed": 0.4,
+       "background": "#00000000",
+       "gap": 0,
+       "spin": 0.1
+      },
+      "color": "#22e0ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-4",
+      "name": "Hex grid",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "hex-grid",
+      "params": {
+       "color": "#22e0ff",
+       "fillColor": "#7a3cff",
+       "size": 9,
+       "border": 0.05,
+       "fill": 0.5,
+       "speed": 0.5,
+       "background": "#00000000"
+      },
+      "color": "#22e0ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-16",
+        "type": "sphere",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "shading": 0.3,
+         "radius": 0.45,
+         "speed": 0.1,
+         "zoom": 1
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-5",
+      "name": "Blobs",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "metaballs",
+      "params": {
+       "colorA": "#ff2e88",
+       "colorB": "#ffb13d",
+       "blobs": 7,
+       "size": 0.1,
+       "glow": 0.3,
+       "speed": 0.6,
+       "background": "#000000",
+       "threshold": 1
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-6",
+      "name": "Star",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "star",
+      "params": {
+       "points": 5,
+       "size": 0.3,
+       "sharpness": 0.55,
+       "style": 1,
+       "stroke": "#ffb13d",
+       "strokeWidth": 0.012,
+       "spin": -0.1,
+       "rotation": 0,
+       "position": [
+        0.5,
+        0.5
+       ],
+       "fill": "#ff6a38",
+       "softness": 0,
+       "background": "#00000000"
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-17",
+        "type": "feedback",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "amount": 0.92,
+         "zoom": 1.04,
+         "rotation": -2.5,
+         "hueShift": -0.012,
+         "offsetX": 0,
+         "offsetY": 0,
+         "mode": 2
+        },
+        "animations": {
+         "rotation": {
+          "mode": "bpm",
+          "valueType": "float",
+          "count": 2,
+          "min": -4,
+          "max": 4,
+          "duration": 4,
+          "beats": 16,
+          "speed": 1,
+          "direction": 1,
+          "loop": "loop",
+          "shape": "sine",
+          "inPoint": 0,
+          "outPoint": 1,
+          "phase": 0,
+          "points": [
+           [
+            0,
+            0
+           ],
+           [
+            1,
+            1
+           ]
+          ],
+          "stepped": false,
+          "dial": 0,
+          "invert": false,
+          "fft": {
+           "source": "composition",
+           "lo": 0,
+           "hi": 0.3,
+           "gain": 1,
+           "fall": 0.5,
+           "response": "up"
+          }
+         }
+        }
+       },
+       {
+        "id": "fx-18",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.6,
+         "radius": 14,
+         "intensity": 0.6,
+         "tint": "#ffffff"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-7",
+      "name": "Spiral",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "spiral",
+      "params": {
+       "color": "#ffffff",
+       "color2": "#22e0ff",
+       "arms": 5,
+       "twist": 10,
+       "width": 0.12,
+       "speed": 0.5,
+       "background": "#00000000",
+       "style": 0
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "shapes-8",
+      "name": "Bars",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "spectrum-bars",
+      "params": {
+       "colorLow": "#ff2e88",
+       "colorHigh": "#22e0ff",
+       "bars": 48,
+       "gap": 0.3,
+       "idle": 0.55,
+       "style": 1,
+       "segments": 0,
+       "background": "#00000000",
+       "gain": 1,
+       "gradient": 0,
+       "speed": 1
+      },
+      "color": "#ff6a38",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 0.75,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-19",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.3,
+         "radius": 16,
+         "intensity": 0.6,
+         "tint": "#ffffff"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     }
+    ]
+   },
+   "activeClipId": "shapes-1",
+   "effects": [],
+   "audioEffects": [],
+   "animations": {}
+  },
+  {
+   "id": "layer-lights",
+   "name": "Lights",
+   "dashboard": [
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    }
+   ],
+   "opacity": 1,
+   "volume": 1,
+   "av": 1,
+   "pan": 0,
+   "ignoreColumn": false,
+   "mask": null,
+   "renderOrder": [
+    "effects",
+    "mask",
+    "transform"
+   ],
+   "scale": 1,
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "rotationX": 0,
+   "rotationY": 0,
+   "anchorX": 0,
+   "anchorY": 0,
+   "anchorZ": 0,
+   "blend": "50-add",
+   "width": null,
+   "height": null,
+   "widthEnabled": false,
+   "heightEnabled": false,
+   "blendFavorites": [
+    "normal",
+    "add",
+    "screen"
+   ],
+   "transitionMode": "normal",
+   "group": "none",
+   "bypass": false,
+   "solo": false,
+   "transition": 0.5,
+   "autoPilot": "off",
+   "groupId": null,
+   "maskMode": "none",
+   "locked": false,
+   "clips": {
+    "main-set": [
+     {
+      "id": "lights-1",
+      "name": "Laser fan",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "lasers",
+      "params": {
+       "color": "#22e0ff",
+       "beams": 14,
+       "origin": [
+        0.5,
+        1
+       ],
+       "direction": 270,
+       "spread": 130,
+       "sweep": 26,
+       "width": 0.004,
+       "glow": 0.8,
+       "rainbow": true,
+       "background": "#00000000",
+       "speed": 0.25
+      },
+      "color": "#22e0ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-2",
+      "name": "Dust",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "particles",
+      "params": {
+       "color": "#ffffff",
+       "color2": "#ffb13d",
+       "density": 12,
+       "size": 0.28,
+       "direction": 90,
+       "speed": 0.4,
+       "background": "#00000000",
+       "wobble": 0.5
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-3",
+      "name": "Stars",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "starfield",
+      "params": {
+       "color": "#ffffff",
+       "density": 0.3,
+       "size": 1.2,
+       "speed": 0.4,
+       "background": "#000000",
+       "twinkle": 0.3,
+       "center": [
+        0.5,
+        0.5
+       ]
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-4",
+      "name": "Scan lines",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "line-scape",
+      "params": {
+       "color": "#22e0ff",
+       "lines": 26,
+       "amplitude": 0.3,
+       "frequency": 3,
+       "width": 0.08,
+       "focus": 0.7,
+       "speed": 0.6,
+       "background": "#000000"
+      },
+      "color": "#22e0ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 0.7,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-5",
+      "name": "Strike",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "lightning",
+      "params": {
+       "color": "#bfe8ff",
+       "bolts": 3,
+       "jagged": 0.35,
+       "glow": 0.8,
+       "rate": 3,
+       "background": "#00000000",
+       "start": [
+        0.5,
+        1
+       ],
+       "end": [
+        0.5,
+        0
+       ],
+       "width": 0.006
+      },
+      "color": "#bfe8ff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-6",
+      "name": "Storm",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "lightning",
+      "params": {
+       "color": "#7a3cff",
+       "start": [
+        0,
+        0.5
+       ],
+       "end": [
+        1,
+        0.5
+       ],
+       "bolts": 2,
+       "glow": 1,
+       "rate": 5,
+       "background": "#00000000",
+       "jagged": 0.3,
+       "width": 0.006
+      },
+      "color": "#7a3cff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-7",
+      "name": "Dots",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "dot-grid",
+      "params": {
+       "color": "#ffffff",
+       "count": 26,
+       "size": 0.3,
+       "pulse": 0.9,
+       "speed": 0.8,
+       "background": "#00000000",
+       "wave": 0,
+       "stagger": false
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 0.55,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     },
+     {
+      "id": "lights-8",
+      "name": "Sparks",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "particles",
+      "params": {
+       "color": "#ffffff",
+       "color2": "#22e0ff",
+       "density": 16,
+       "size": 0.2,
+       "direction": 90,
+       "wobble": 0.8,
+       "speed": 0.9,
+       "background": "#00000000"
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [],
+      "audioEffects": [],
+      "animations": {}
+     }
+    ]
+   },
+   "activeClipId": "lights-1",
+   "effects": [],
+   "audioEffects": [],
+   "animations": {}
+  },
+  {
+   "id": "layer-titles",
+   "name": "Titles",
+   "dashboard": [
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    },
+    {
+     "key": null,
+     "value": 0
+    }
+   ],
+   "opacity": 1,
+   "volume": 1,
+   "av": 1,
+   "pan": 0,
+   "ignoreColumn": false,
+   "mask": null,
+   "renderOrder": [
+    "effects",
+    "mask",
+    "transform"
+   ],
+   "scale": 1,
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "rotationX": 0,
+   "rotationY": 0,
+   "anchorX": 0,
+   "anchorY": 0,
+   "anchorZ": 0,
+   "blend": "normal",
+   "width": null,
+   "height": null,
+   "widthEnabled": false,
+   "heightEnabled": false,
+   "blendFavorites": [
+    "normal",
+    "add",
+    "screen"
+   ],
+   "transitionMode": "normal",
+   "group": "none",
+   "bypass": false,
+   "solo": false,
+   "transition": 0.5,
+   "autoPilot": "off",
+   "groupId": null,
+   "maskMode": "none",
+   "locked": false,
+   "clips": {
+    "main-set": [
+     {
+      "id": "titles-1",
+      "name": "NEON NIGHTS",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "text-animator",
+      "params": {
+       "text": "NEON\nNIGHTS",
+       "font": 3,
+       "style": 1,
+       "size": 0.17,
+       "spacingX": 0.12,
+       "color": "#ffffff",
+       "alignment": 1,
+       "x": 0.5,
+       "y": 0.5,
+       "spacingY": 1.2,
+       "animate": false,
+       "curve": 0,
+       "speed": 0.5,
+       "delay": 0.08,
+       "order": 0,
+       "range": 0,
+       "animScale": 0,
+       "animRotation": 0,
+       "animX": 0,
+       "animY": 0.5,
+       "animOpacity": 0,
+       "animColor": "#ff6a38",
+       "animColorAmount": 0
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-20",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.2,
+         "radius": 30,
+         "intensity": 1.8,
+         "tint": "#ff2e88"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     null,
+     null,
+     {
+      "id": "titles-4",
+      "name": "Skyline",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "text-animator",
+      "params": {
+       "text": "DUSK TILL DAWN",
+       "font": 3,
+       "style": 1,
+       "size": 0.1,
+       "spacingX": 0.35,
+       "color": "#ffffff",
+       "alignment": 1,
+       "x": 0.5,
+       "y": 0.5,
+       "spacingY": 1.2,
+       "animate": false,
+       "curve": 0,
+       "speed": 0.5,
+       "delay": 0.08,
+       "order": 0,
+       "range": 0,
+       "animScale": 0,
+       "animRotation": 0,
+       "animX": 0,
+       "animY": 0.5,
+       "animOpacity": 0,
+       "animColor": "#ff6a38",
+       "animColorAmount": 0
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-21",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.2,
+         "radius": 30,
+         "intensity": 1.8,
+         "tint": "#ff2e88"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     null,
+     {
+      "id": "titles-6",
+      "name": "Orbit",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "text-animator",
+      "params": {
+       "text": "ORBIT",
+       "font": 3,
+       "style": 1,
+       "size": 0.12,
+       "spacingX": 0.7,
+       "color": "#ffffff",
+       "alignment": 1,
+       "x": 0.5,
+       "y": 0.5,
+       "spacingY": 1.2,
+       "animate": false,
+       "curve": 0,
+       "speed": 0.5,
+       "delay": 0.08,
+       "order": 0,
+       "range": 0,
+       "animScale": 0,
+       "animRotation": 0,
+       "animX": 0,
+       "animY": 0.5,
+       "animOpacity": 0,
+       "animColor": "#ff6a38",
+       "animColorAmount": 0
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-22",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.2,
+         "radius": 30,
+         "intensity": 1.8,
+         "tint": "#ff2e88"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     },
+     null,
+     {
+      "id": "titles-8",
+      "name": "Turn it up",
+      "kind": "source",
+      "path": "",
+      "url": "",
+      "source": "text-animator",
+      "params": {
+       "text": "TURN IT UP",
+       "font": 3,
+       "style": 1,
+       "size": 0.13,
+       "spacingX": 0.12,
+       "color": "#ffffff",
+       "animate": true,
+       "curve": 0,
+       "animY": 0.18,
+       "speed": 0.8,
+       "alignment": 1,
+       "x": 0.5,
+       "y": 0.5,
+       "spacingY": 1.2,
+       "delay": 0.08,
+       "order": 0,
+       "range": 0,
+       "animScale": 0,
+       "animRotation": 0,
+       "animX": 0,
+       "animOpacity": 0,
+       "animColor": "#ff6a38",
+       "animColorAmount": 0
+      },
+      "color": "#ffffff",
+      "labelColor": null,
+      "persistent": false,
+      "dashboard": [
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       },
+       {
+        "key": null,
+        "value": 0
+       }
+      ],
+      "duration": 8,
+      "videoDuration": 8,
+      "audio": null,
+      "useVideo": true,
+      "useAudio": false,
+      "fit": "contain",
+      "mask": null,
+      "renderOrder": [
+       "effects",
+       "mask",
+       "transform"
+      ],
+      "width": null,
+      "height": null,
+      "nativeWidth": 0,
+      "nativeHeight": 0,
+      "red": true,
+      "green": true,
+      "blue": true,
+      "alpha": true,
+      "hasAlpha": false,
+      "speed": 1,
+      "bpmSpeed": 1,
+      "stretch": 1,
+      "direction": 1,
+      "loop": "loop",
+      "random": false,
+      "beatSync": false,
+      "beats": 16,
+      "beatLoop": 0,
+      "paused": false,
+      "inPoint": 0,
+      "outPoint": 1,
+      "opacity": 1,
+      "volume": 1,
+      "pan": 0,
+      "scale": 1,
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "trigger": "restart",
+      "sequenceFps": null,
+      "reverseCopy": false,
+      "smpte": false,
+      "smpteOffset": 0,
+      "smpteEnd": "hold",
+      "randomInterval": null,
+      "randomDistance": null,
+      "thumbnail": "",
+      "rotationX": 0,
+      "rotationY": 0,
+      "anchorX": 0,
+      "anchorY": 0,
+      "anchorZ": 0,
+      "triggerStyle": "inherit",
+      "clipTarget": "inherit",
+      "quantize": null,
+      "autoPilot": "inherit",
+      "ignoreColumn": false,
+      "cues": [
+       0,
+       0.25,
+       0.5,
+       0.75,
+       null,
+       null
+      ],
+      "effects": [
+       {
+        "id": "fx-23",
+        "type": "glow",
+        "enabled": true,
+        "opacity": 1,
+        "blend": "normal",
+        "params": {
+         "threshold": 0.2,
+         "radius": 30,
+         "intensity": 1.8,
+         "tint": "#ff2e88"
+        },
+        "animations": {}
+       }
+      ],
+      "audioEffects": [],
+      "animations": {}
+     }
+    ]
+   },
+   "activeClipId": "titles-1",
+   "effects": [],
+   "audioEffects": [],
+   "animations": {}
+  }
+ ],
+ "groups": [],
+ "effects": [],
+ "audioEffects": [],
+ "mappings": [],
+ "shortcuts": [],
+ "output": {},
+ "animations": {},
+ "advancedOutput": {
+  "version": 1,
+  "screens": [
+   {
+    "id": "screen-stage",
+    "name": "Stage",
+    "enabled": true,
+    "folded": false,
+    "device": {
+     "type": "virtual",
+     "width": 1920,
+     "height": 1080
+    },
+    "delay": 0,
+    "blackLevel": 0,
+    "opacity": 1,
+    "brightness": 0,
+    "contrast": 0,
+    "red": 0,
+    "green": 0,
+    "blue": 0,
+    "slices": [
+     {
+      "id": "slice-left",
+      "name": "Left wing",
+      "enabled": true,
+      "solo": false,
+      "bypass": false,
+      "type": "slice",
+      "input": {
+       "source": "composition",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 600,
+        "height": 1080
+       },
+       "rotation": 0,
+       "flipH": false,
+       "flipV": false
+      },
+      "output": {
+       "corners": [
+        {
+         "x": 60,
+         "y": 60
+        },
+        {
+         "x": 560,
+         "y": 190
+        },
+        {
+         "x": 560,
+         "y": 890
+        },
+        {
+         "x": 60,
+         "y": 1020
+        }
+       ],
+       "warp": {
+        "mode": "none",
+        "cols": 2,
+        "rows": 2,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 1,
+          "y": 0
+         },
+         {
+          "x": 0,
+          "y": 1
+         },
+         {
+          "x": 1,
+          "y": 1
+         }
+        ]
+       }
+      },
+      "mask": {
+       "enabled": false,
+       "invert": false,
+       "mode": "linear",
+       "points": []
+      },
+      "softEdge": {
+       "left": 0,
+       "right": 0,
+       "top": 0,
+       "bottom": 0,
+       "gamma": 1,
+       "power": 2,
+       "luminance": 0.5
+      },
+      "blendMode": "normal",
+      "isKey": false,
+      "blackBg": false,
+      "opacity": 1,
+      "brightness": 0,
+      "contrast": 0,
+      "red": 0,
+      "green": 0,
+      "blue": 0
+     },
+     {
+      "id": "slice-centre",
+      "name": "Centre",
+      "enabled": true,
+      "solo": false,
+      "bypass": false,
+      "type": "slice",
+      "input": {
+       "source": "composition",
+       "rect": {
+        "x": 600,
+        "y": 0,
+        "width": 720,
+        "height": 1080
+       },
+       "rotation": 0,
+       "flipH": false,
+       "flipV": false
+      },
+      "output": {
+       "corners": [
+        {
+         "x": 610,
+         "y": 190
+        },
+        {
+         "x": 1310,
+         "y": 190
+        },
+        {
+         "x": 1310,
+         "y": 890
+        },
+        {
+         "x": 610,
+         "y": 890
+        }
+       ],
+       "warp": {
+        "mode": "none",
+        "cols": 2,
+        "rows": 2,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 1,
+          "y": 0
+         },
+         {
+          "x": 0,
+          "y": 1
+         },
+         {
+          "x": 1,
+          "y": 1
+         }
+        ]
+       }
+      },
+      "mask": {
+       "enabled": false,
+       "invert": false,
+       "mode": "linear",
+       "points": []
+      },
+      "softEdge": {
+       "left": 0,
+       "right": 0,
+       "top": 0,
+       "bottom": 0,
+       "gamma": 1,
+       "power": 2,
+       "luminance": 0.5
+      },
+      "blendMode": "normal",
+      "isKey": false,
+      "blackBg": false,
+      "opacity": 1,
+      "brightness": 0,
+      "contrast": 0,
+      "red": 0,
+      "green": 0,
+      "blue": 0
+     },
+     {
+      "id": "slice-right",
+      "name": "Right wing",
+      "enabled": true,
+      "solo": false,
+      "bypass": false,
+      "type": "slice",
+      "input": {
+       "source": "composition",
+       "rect": {
+        "x": 1320,
+        "y": 0,
+        "width": 600,
+        "height": 1080
+       },
+       "rotation": 0,
+       "flipH": false,
+       "flipV": false
+      },
+      "output": {
+       "corners": [
+        {
+         "x": 1360,
+         "y": 190
+        },
+        {
+         "x": 1860,
+         "y": 60
+        },
+        {
+         "x": 1860,
+         "y": 1020
+        },
+        {
+         "x": 1360,
+         "y": 890
+        }
+       ],
+       "warp": {
+        "mode": "none",
+        "cols": 2,
+        "rows": 2,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 1,
+          "y": 0
+         },
+         {
+          "x": 0,
+          "y": 1
+         },
+         {
+          "x": 1,
+          "y": 1
+         }
+        ]
+       }
+      },
+      "mask": {
+       "enabled": false,
+       "invert": false,
+       "mode": "linear",
+       "points": []
+      },
+      "softEdge": {
+       "left": 0,
+       "right": 0,
+       "top": 0,
+       "bottom": 0,
+       "gamma": 1,
+       "power": 2,
+       "luminance": 0.5
+      },
+      "blendMode": "normal",
+      "isKey": false,
+      "blackBg": false,
+      "opacity": 1,
+      "brightness": 0,
+      "contrast": 0,
+      "red": 0,
+      "green": 0,
+      "blue": 0
+     }
+    ],
+    "masks": []
+   }
+  ]
+ }
+}

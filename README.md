@@ -2,6 +2,14 @@
 
 PrismVJ is a free, open-source alternative to Resolume™ Arena for live video performance on Windows. It does as much as possible on the GPU: HAP and DXV movies decode straight to textures, and mixing, effects and projection mapping run in shaders. A C++ engine (`engine/`, Direct3D 11) renders and drives every output; the app (`ui/`, Qt 6) runs in its own process and controls it, so a UI problem never stops the outputs. It plays along with CDJs over Pro DJ Link, runs thousands of community shaders from the ISF library, shares video with other apps over Spout and NDI®, and has Ableton Link, DMX (Art-Net and sACN), MIDI, OSC and SMPTE timecode.
 
+![PrismVJ playing the Neon Nights example](docs/screenshots/main.png)
+
+## Example
+
+![Six looks from the Neon Nights example](docs/screenshots/looks.jpg)
+
+[Neon Nights](docs/examples/Neon%20Nights.prismvj) is a composition made only with PrismVJ's own generators, effects and text, so it needs no media files. Download it, open it with Composition → Open and click a column to play its look. All the pictures on this page except the ISF Library show it.
+
 ## Features
 
 ### Playback and media
@@ -14,9 +22,10 @@ PrismVJ is a free, open-source alternative to Resolume™ Arena for live video p
 
 ### Converter
 - **Built-in HAP converter**, in the style of Resolume Alley: drop in files, folders or image sequences and they convert to **HAP**, or to **HAP Alpha** when the clip actually uses transparency. A clip that merely has an alpha channel but is fully opaque gets plain HAP and stays half the size. HAP Q and an Auto High Quality preset are there too.
-- **Settings:** size (fit, fill or stretch), frame rate, trim, audio (Linear PCM), output folder, file name and presets. Change many files at once by selecting them together.
-- **Fast:** files encode in parallel across all CPU cores, each using multithreaded HAP compression. Add any clip to the queue first with Convert first.
-- **Made for PrismVJ:** + From composition converts the media your composition uses and switches those clips to the HAP versions when they finish, keeping their cues, effects and settings. Add to layer places a finished file in the selected layer.
+- **Settings:** size (fit, fill or stretch), frame rate, trim, sound (Linear PCM), and the output folder.
+- **Fast:** two files encode at a time, sharing all CPU cores, each using multithreaded HAP compression.
+
+![HAP converter](docs/screenshots/converter.png)
 
 ### Composition
 - **Decks, layers and columns.** Multiple decks with renameable columns, and clips can persist across decks.
@@ -38,10 +47,14 @@ PrismVJ is a free, open-source alternative to Resolume™ Arena for live video p
 - **ISF Library**: search, preview and install over 10,000 effects, generators and transitions from [editor.isf.video](https://editor.isf.video/shaders) straight from the effects browser. Installed shaders load every time PrismVJ starts.
 - **Full ISF support**: multi-pass, persistent and float buffers, custom pass sizes, vertex shaders, audio waveform and FFT inputs, extra image inputs, imported images and transitions, which work as layer blend modes, clip transitions and crossfader mixes. Shaders also import from `.fs` files and folders.
 
+![ISF Library](docs/screenshots/isf-library.png)
+
 ### Parameter animation
 - Any parameter can run on **Timeline**, **BPM Sync**, **Clip Position**, a **Dashboard** dial, or **Audio Analysis** (FFT of the composition, a group, a layer, a clip or an external input).
 - Each animation has its own transport: loop, bounce, random or once. You set duration in seconds or beats, drag the range directly on the slider, and can draw envelope curves.
 - **Audio-reactive control** has adjustable band, gain, fall and response.
+
+![A clip's effects, one of them moving with the beat](docs/screenshots/effects.png)
 
 ### Projection mapping (Advanced Output)
 - Multiple screens with rectangular and polygon slices, slice masks, and a layer or group as each slice's input.
@@ -55,8 +68,10 @@ PrismVJ is a free, open-source alternative to Resolume™ Arena for live video p
 - **Spout output (Windows):** the composition goes out as the Spout sender "PrismVJ", for TouchDesigner, Resolume, OBS and other Spout apps on the same computer.
 - **NDI® output:** the composition goes out as the NDI source "PrismVJ" on the network.
 - **Spout and NDI inputs:** any Spout sender or NDI source plays in a clip slot like a camera.
-- Switch the composition senders on in the Output dialog. They stay on until you switch them off.
-- NDI needs the free NDI Runtime from [ndi.video](https://ndi.video/) (PrismVJ offers the download link when it is missing). Spout is Windows-only and needs nothing extra.
+- Switch the composition senders on in the Output menu. They stay on until you switch them off.
+- NDI needs the free NDI Runtime from [ndi.video](https://ndi.video/). Spout is Windows-only and needs nothing extra.
+
+![Advanced Output with three slices](docs/screenshots/advanced-output.png)
 
 ### Control and sync
 - **Pro DJ Link (CDJ / XDJ / DJM):** PrismVJ joins the DJ network as a virtual player. It shows what every deck is playing (title, artist, BPM, pitch, playhead, on-air and master) and can follow the master player's tempo and beat.
@@ -72,11 +87,9 @@ PrismVJ is a free, open-source alternative to Resolume™ Arena for live video p
 
 ## Download
 
-**Windows (x64):** get `PrismVJ-<version>-win-x64.zip` from the [latest release](https://github.com/jwfeniello/prismvj/releases/latest), extract it anywhere and run `prism-ui.exe`. FFmpeg is included (in `tools`). Settings are stored under the `PrismVJ` key of the current user's registry, logs and the ISF Library in `%LOCALAPPDATA%\PrismVJ\prism-ui`, and recordings in `Videos\PrismVJ`. For NDI, also install the [NDI Runtime](https://ndi.link/NDIRedistV6).
+**Windows (x64):** this version has no release yet: the [latest release](https://github.com/jwfeniello/prismvj/releases/latest), 0.2.0, is still the earlier Electron app. Until 0.3.0, open the newest green run on the [Actions](https://github.com/jwfeniello/prismvj/actions/workflows/build.yml?query=branch%3Amain) page and download its `PrismVJ-win-x64` artifact (you need to be signed in to GitHub). Extract it, and the zip inside it, anywhere and run `prism-ui.exe`. FFmpeg is included (in `tools`). Settings are stored under the `PrismVJ` key of the current user's registry, logs and the ISF Library in `%LOCALAPPDATA%\PrismVJ\prism-ui`, and recordings in `Videos\PrismVJ`. For NDI, also install the [NDI Runtime](https://ndi.link/NDIRedistV6).
 
 **Linux:** there is no Linux build of this version. The engine builds and passes its tests on Linux, but its Linux GPU layer (Vulkan) is not written yet. The last Linux package is the one of the earlier Electron app.
-
-Builds of every commit to `main` are on the [Actions](https://github.com/jwfeniello/prismvj/actions/workflows/build.yml) page: open a run and download the `PrismVJ-win-x64` artifact (you need to be signed in to GitHub).
 
 ## Building from source
 

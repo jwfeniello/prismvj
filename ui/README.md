@@ -324,6 +324,9 @@ engine's Vulkan layer comes first).
   or heard. `PRISM_UI_SOAK_PACE=5` fits five of its seconds into one, to find what happens rarely; `PRISM_UI_SOAK_SAMPLES=<file>` writes every sample with its time; `PRISM_UI_SOAK_RECORD_EVERY=20` makes a recording every 20 seconds
   instead of every 5 minutes. A run of 30 minutes or more fails when a frame is
   late after the first minute, or when memory or handles keep growing.
+- `PRISM_UI_PICTURES=<folder> PRISM_ENGINE_ADAPTER=hardware prism_ui_tests pictures`: takes the pictures of the main README
+  again (docs/screenshots) from docs/examples/Neon Nights.prismvj, in about a minute. The converter's needs
+  `PRISM_FFMPEG_PATH`, the ISF Library's goes to editor.isf.video. It needs the `windows` platform for the fonts and the live monitors.
 - `PRISM_UI_PACING=<count60.mp4> PRISM_ENGINE_ADAPTER=hardware prism_ui_tests pacing monitorPictures`: whether
   the output shows one movie frame after the other while the interface is busy,
   and whether the monitor gets the pictures announced to it. `monitorsKeepUp`,

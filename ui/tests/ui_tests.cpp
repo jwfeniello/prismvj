@@ -6,9 +6,11 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QHeaderView>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QScopeGuard>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -414,6 +416,168 @@ class UiTests : public QObject {
     std::sort(times.begin(), times.end());
     qInfo().noquote() << QStringLiteral("MIDI note to drawn frame: median %1 ms, 99% within %2 ms, %3 of %4 notes").arg(times[times.size() / 2], 0, 'f', 1).arg(times[times.size() * 99 / 100], 0, 'f', 1).arg(times.size()).arg(120);
     QVERIFY(times[times.size() / 2] < 34);
+  }
+
+  // The example opens with all it was saved with: a generator or an effect that
+  // no longer exists would be left out.
+  void exampleOpens() {
+    const QString path = QFileInfo(QStringLiteral(PRISM_SOURCE_CATALOG)).dir().filePath(QStringLiteral("../../docs/examples/Neon Nights.prismvj"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const json::Value saved = json::parse(file.readAll().toStdString());
+    MainWindow window(nullptr, false);
+    QString error;
+    QVERIFY2(window.openProject(path, &error), qPrintable(error));
+    const json::Value opened = window.state().serialized();
+    QCOMPARE(json::serialize(*opened.find("layers")), json::serialize(*saved.find("layers")));
+    QCOMPARE(json::serialize(*opened.find("advancedOutput")), json::serialize(*saved.find("advancedOutput")));
+    for (const json::Value* layer : window.state().layersTopDown())
+      for (int column = 0; column < window.state().columns(); ++column)
+        if (const json::Value* clip = window.state().clipAt(*layer, column)) {
+          QVERIFY2(logic::Registry::instance().definition(logic::Registry::Kind::Source, clip->find("source")->asString()), qPrintable(str(clip->find("name"))));
+          QVERIFY(str(clip->find("path")).isEmpty());  // no media files of its own
+        }
+  }
+
+  // Takes the pictures of README.md, only when asked for:
+  //   PRISM_UI_PICTURES=<folder> (and PRISM_FFMPEG_PATH, for the converter's)
+  // They show docs/examples/Neon Nights.prismvj, made only of generators and
+  // effects, movies recorded from it, and the online ISF library as it is.
+  void pictures() {
+    const QDir folder(qEnvironmentVariable("PRISM_UI_PICTURES"));
+    if (!qEnvironmentVariableIsSet("PRISM_UI_PICTURES")) QSKIP("PRISM_UI_PICTURES is not set");
+    QVERIFY(folder.mkpath(QStringLiteral(".")));
+    const auto save = [&](const QImage& picture, const char* name) { return picture.convertToFormat(QImage::Format_RGB888).save(folder.filePath(QLatin1String(name))); };
+    QTemporaryDir work;
+    QString error;
+    MainWindow window;
+    window.resize(1600, 1040);
+    window.show();
+    window.mainSplitter()->setSizes({ClipGrid::kTop + 4 * ClipGrid::kRow + 61, 560});  // all four layers
+    QVERIFY2(window.openProject(QFileInfo(QStringLiteral(PRISM_SOURCE_CATALOG)).dir().filePath(QStringLiteral("../../docs/examples/Neon Nights.prismvj")), &error), qPrintable(error));
+    ProjectState& state = window.state();
+    window.browser()->showEffects(false);
+    EngineConnection::Options options;
+    options.binary = qEnvironmentVariable("PRISM_ENGINE_PATH");
+    options.adapter = qEnvironmentVariable("PRISM_ENGINE_ADAPTER", QStringLiteral("hardware"));
+    options.shaderCache = qEnvironmentVariable("PRISM_ENGINE_SHADER_CACHE");
+    options.catalog = QStringLiteral(PRISM_SOURCE_CATALOG);
+    QVERIFY2(window.connectEngine(options, &error), qPrintable(error));
+    const auto layer = [&](int row) { return window.clipGrid()->layerAt(row); };  // the top one first
+    const auto clip = [&](int row, int column) { return str(state.clipAt(*state.layer(layer(row)), column)->find("id")); };
+    const auto select = [&](int row, int column) {  // as a click on its name does
+      emit window.clipGrid()->layerSelected(QString::fromStdString(layer(row)));
+      emit window.clipGrid()->clipSelected(QString::fromStdString(layer(row)), clip(row, column));
+      window.inspector()->showTab(Inspector::Composition);
+    };
+    const auto play = [&](int column) {
+      for (const json::Value* each : state.layersTopDown()) if (!state.clipAt(*each, column)) state.stopLayer(str(each->find("id")).toStdString());
+      state.triggerColumn(column, window.now());
+    };
+    QTest::qWait(3000);  // shaders compiled, and the clip bank has its pictures
+
+    // The looks of the example, as the outputs show them: three by two.
+    const std::vector<int> shown{0, 1, 3, 4, 5, 7};
+    constexpr QSize kLook(640, 360);
+    constexpr int kGap = 8;
+    QImage looks(kLook.width() * 3 + kGap * 2, kLook.height() * 2 + kGap, QImage::Format_RGB888);
+    looks.fill(Qt::black);
+    for (int column = 0; column < state.columns(); ++column) {
+      play(column);
+      QTest::qWait(2600);  // past the transition, and the feedback has built up
+      const QString path = work.filePath(QStringLiteral("look-%1.png").arg(column + 1));
+      window.engine().requestSync(protocol::Command::Snapshot, json::Object{{"path", QDir::toNativeSeparators(path).toStdString()}}, &error);
+      QVERIFY2(error.isEmpty(), qPrintable(error));
+      const QImage look(path);
+      QCOMPARE(look.size(), QSize(1920, 1080));
+      if (qEnvironmentVariableIsSet("PRISM_UI_PICTURES_ALL")) QVERIFY(save(look, qPrintable(QStringLiteral("look-%1.png").arg(column + 1))));
+      const auto place = std::find(shown.begin(), shown.end(), column);
+      if (place == shown.end()) continue;
+      const int at = static_cast<int>(place - shown.begin());
+      QPainter painter(&looks);
+      painter.drawImage(QPoint(at % 3 * (kLook.width() + kGap), at / 3 * (kLook.height() + kGap)), look.scaled(kLook, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    }
+    QVERIFY(looks.save(folder.filePath(QStringLiteral("looks.jpg")), nullptr, 90));
+
+    // The window: a look playing, and a clip of another one in the preview.
+    play(0);
+    select(2, 1);
+    QTest::qWait(3500);
+    QVERIFY(save(window.grab().toImage(), "main.png"));
+
+    // Effects on a clip, one of them moving with the beat.
+    play(5);
+    select(2, 5);
+    window.inspector()->showTab(Inspector::Layer);
+    QTest::qWait(500);
+    for (const char* section : {"dashboard", "file", "playback", "cues", "picture", "launch", "autopilot", "transform", "media", "source"}) window.inspector()->clipProperties()->setSectionOpen(section, false);
+    window.inspector()->clipEffects()->list()->setCurrentRow(0);
+    QTest::qWait(200);
+    QScrollBar* scroll = window.findChild<QScrollArea*>(QStringLiteral("clipScroll"))->verticalScrollBar();
+    scroll->setValue(scroll->maximum());
+    QTest::qWait(3000);
+    QVERIFY(save(window.grab().toImage(), "effects.png"));
+
+    // The three slices of the example's stage.
+    play(6);
+    window.showOutputEditor();
+    OutputEditor* editor = window.outputEditor();
+    editor->resize(1600, 960);
+    editor->setTab(QStringLiteral("output"));
+    editor->select(0, QStringLiteral("slice"), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(editor->screenPreview(), 10000);
+    QTest::qWait(2500);
+    QVERIFY(save(editor->grab().toImage(), "advanced-output.png"));
+    editor->hide();
+
+    // Recordings of the looks in the converter, and one with a clear background.
+    if (const QString ffmpeg = ConverterPanel::findTool(QStringLiteral("ffmpeg")); !ffmpeg.isEmpty()) {
+      QStringList movies;
+      window.preferences().recordFolder = work.path();
+      QSignalSpy recorded(&window, &MainWindow::recorded);
+      for (auto [column, format, name] : {std::tuple{1, "prores", "Liquid.mov"}, {0, "h264", "Neon tunnel.mp4"}, {2, "h264", "Julia.mp4"}}) {
+        play(column);
+        window.preferences().recordFormat = QString::fromLatin1(format);
+        QTest::qWait(1500);
+        window.toggleRecording();
+        QTest::qWait(4000);
+        window.toggleRecording();
+        QVERIFY(recorded.wait(20000));
+        QVERIFY2(recorded.last()[1].toString().isEmpty(), qPrintable(recorded.last()[1].toString()));
+        movies << work.filePath(QLatin1String(name));
+        QVERIFY(QFile::rename(recorded.last()[0].toString(), movies.last()));
+      }
+      const QString still = work.filePath(QStringLiteral("flower.png"));
+      movies.prepend(work.filePath(QStringLiteral("Flower loop.mov")));
+      window.engine().requestSync(protocol::Command::Snapshot, json::Object{{"path", QDir::toNativeSeparators(still).toStdString()}, {"kind", "clip"}, {"clipId", clip(2, 1).toStdString()}, {"time", 1.0}}, &error);
+      QVERIFY2(error.isEmpty(), qPrintable(error));
+      QCOMPARE(QProcess::execute(ffmpeg, {QStringLiteral("-loglevel"), QStringLiteral("error"), QStringLiteral("-loop"), QStringLiteral("1"), QStringLiteral("-framerate"), QStringLiteral("30"), QStringLiteral("-i"), still,
+                                          QStringLiteral("-t"), QStringLiteral("4"), QStringLiteral("-c:v"), QStringLiteral("prores_ks"), QStringLiteral("-profile:v"), QStringLiteral("4444"), QStringLiteral("-pix_fmt"), QStringLiteral("yuva444p10le"), movies.first()}), 0);
+      ConverterPanel converter;
+      converter.setWindowTitle(QStringLiteral("HAP Converter"));
+      converter.resize(900, 640);
+      converter.show();
+      converter.addFiles(movies);
+      QTRY_VERIFY_WITH_TIMEOUT(!converter.busy(), 30000);
+      converter.convert();
+      QTRY_VERIFY_WITH_TIMEOUT(!converter.busy(), 60000);
+      converter.findChild<QTreeWidget*>()->setCurrentItem(converter.items()[1].row);
+      converter.preview(1, 1.5);
+      QTRY_VERIFY_WITH_TIMEOUT(!converter.previewImage().isNull(), 20000);
+      QTest::qWait(500);
+      QVERIFY(save(converter.grab().toImage(), "converter.png"));
+    }
+
+    // The most popular shaders of editor.isf.video today.
+    IsfLibraryDialog library;
+    library.setVisible(true);
+    library.search();
+    QTRY_VERIFY_WITH_TIMEOUT(!library.loading(), 30000);
+    if (library.results()->count() > 5) {
+      const auto pictured = [&] { for (int row = 0; row < 6; ++row) if (library.results()->item(row)->icon().isNull()) return false; return true; };
+      QTRY_VERIFY_WITH_TIMEOUT(pictured(), 30000);
+      QVERIFY(save(library.grab().toImage(), "isf-library.png"));
+    }
   }
 
   // What an audience sees of a movie: which of its frames each engine frame
